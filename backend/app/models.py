@@ -15,6 +15,17 @@ class Product(Base):
     mechanism: Mapped[str] = mapped_column(String(40))
     image: Mapped[str] = mapped_column(String(255))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    diameter: Mapped[int] = mapped_column(Integer, default=40)
+    case_material: Mapped[str] = mapped_column(String(60), default="Сталь")
+    strap_material: Mapped[str] = mapped_column(String(60), default="Кожа")
+    water_resistance: Mapped[str] = mapped_column(String(30), default="5 ATM")
+    crystal: Mapped[str] = mapped_column(String(50), default="Сапфировое")
+    dial_color: Mapped[str] = mapped_column(String(40), default="Чёрный")
+    condition: Mapped[str] = mapped_column(String(30), default="Новые")
+    country: Mapped[str] = mapped_column(String(60), default="Швейцария")
+    gender: Mapped[str] = mapped_column(String(20), default="Унисекс")
+    category: Mapped[str] = mapped_column(String(30), default="Повседневные")
+    featured: Mapped[bool] = mapped_column(Boolean, default=False)
 
 class Order(Base):
     __tablename__ = "orders"

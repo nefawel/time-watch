@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Order, Product, mechanismName, money, request } from "../lib";
 
-const empty: Omit<Product, "id"> = { name: "", brand: "", description: "", price: 0, stock: 0, mechanism: "automatic", image: "/assets/watch-01.jpg", active: true };
+const empty: Omit<Product, "id"> = { name: "", brand: "", description: "", price: 0, stock: 0, mechanism: "automatic", image: "/assets/watch-01.jpg", active: true, diameter: 40, case_material: "Сталь", strap_material: "Кожа", water_resistance: "5 ATM", crystal: "Сапфировое", dial_color: "Чёрный", condition: "Новые", country: "Швейцария", gender: "Унисекс", category: "Повседневные", featured: false };
 const statusNames: Record<string, string> = { new: "Новый", confirmed: "Подтверждён", completed: "Выполнен" };
 export default function Admin() {
   const [token, setToken] = useState(""); const [authorized, setAuthorized] = useState(false);

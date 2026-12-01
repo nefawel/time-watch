@@ -11,6 +11,17 @@ class ProductInput(BaseModel):
     mechanism: Literal["automatic", "quartz", "mechanical"]
     image: str = Field(default="/assets/watch-01.jpg", max_length=255, pattern=r"^/assets/[a-zA-Z0-9._-]+$")
     active: bool = True
+    diameter: int = Field(default=40, ge=20, le=70)
+    case_material: str = Field(default="Сталь", max_length=60)
+    strap_material: str = Field(default="Кожа", max_length=60)
+    water_resistance: str = Field(default="5 ATM", max_length=30)
+    crystal: str = Field(default="Сапфировое", max_length=50)
+    dial_color: str = Field(default="Чёрный", max_length=40)
+    condition: str = Field(default="Новые", max_length=30)
+    country: str = Field(default="Швейцария", max_length=60)
+    gender: str = Field(default="Унисекс", max_length=20)
+    category: str = Field(default="Повседневные", max_length=30)
+    featured: bool = False
 
 class ProductOut(ProductInput):
     model_config = ConfigDict(from_attributes=True)
