@@ -6,7 +6,12 @@ __pycache__/
 *.pyc
 .env
 .env.local
+.admin-token
+.catalog-background
 *.db
 *.sqlite3
+*.log
+tsconfig.tsbuildinfo
+frontend/.next-stale-*/
 work/
 outputs/
