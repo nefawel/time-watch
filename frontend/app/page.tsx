@@ -1,21 +1,45 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Product, mechanismName, money, request } from "./lib";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CatalogBackground, Product, mechanismName, money, request } from "./lib";
+import Atelier from "./atelier";
+import Hero from "./hero";
+import ModelGallery from "./model-gallery";
 import { useCart } from "./cart";
 
 const categories = ["Все часы", "Деловые", "Спортивные", "Повседневные", "Подарочные"];
 
-function Header({ count, onCart }: { count: number; onCart: () => void }) {
-  return <><div className="topbar">TIME WATCH · ЧАСЫ ДЛЯ ВАШЕГО ВРЕМЕНИ</div><header className="header"><a className="logo" href="#top">TIME<span>WATCH</span><i>.</i></a><nav><a href="#catalog">Каталог</a><a href="#service">Сервис</a></nav><button className="bag" onClick={onCart} aria-label={`Корзина, товаров: ${count}`}>Корзина <span>{count}</span></button></header></>;
+function FeatureIcon({ type }: { type: "mechanism" | "material" | "crystal" }) {
+  if (type === "material") return <svg className="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 8 8-4 8 4-8 4-8-4Z"/><path d="m4 12 8 4 8-4"/><path d="m4 16 8 4 8-4"/></svg>;
+  if (type === "crystal") return <svg className="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5 7 4h10l4 4.5-9 11-9-11Z"/><path d="m3 8.5h18M7 4l5 15 5-15M3 8.5h18"/></svg>;
+  return <svg className="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.2 3.4.6-1.4h4.4l.6 1.4 1.8.8 1.4-.6 3.1 3.1-.6 1.4.8 1.8 1.4.6v4.4l-1.4.6-.8 1.8.6 1.4-3.1 3.1-1.4-.6-1.8.8-.6 1.4H9.8l-.6-1.4-1.8-.8-1.4.6-3.1-3.1.6-1.4-.8-1.8-1.4-.6V9.5l1.4-.6.8-1.8-.6-1.4 3.1-3.1 1.4.6 1.8-.8Z"/><circle cx="12" cy="12" r="3.2"/></svg>;
 }
 
-function ProductCard({ product, onAdd, selected, onCompare }: { product: Product; onAdd: (p: Product) => void; selected: boolean; onCompare: (p: Product) => void }) {
-  return <article className="product"><a href={`/products/${product.id}`} className="product-image product-link"><img src={product.image} alt={`${product.brand} ${product.name}`} loading="lazy"/>{!product.stock && <span className="tag">НЕТ В НАЛИЧИИ</span>}<span className="product-discover">Открыть модель ↗</span></a><div className="product-info"><div><p className="product-brand">{product.brand} · {product.diameter} мм</p><h3><a href={`/products/${product.id}`}>{product.name}</a></h3><small>{mechanismName[product.mechanism]} · {product.case_material}</small></div><strong>{money(product.price)}</strong></div><div className="product-actions"><button className="add" disabled={!product.stock} onClick={() => onAdd(product)}>{product.stock ? "Добавить в корзину" : "Нет в наличии"} <span>→</span></button><button className={`compare-button ${selected ? "active" : ""}`} onClick={() => onCompare(product)} aria-pressed={selected}>{selected ? "В сравнении" : "Сравнить"}</button></div></article>;
+function ProductCard({ product, onAdd }: { product: Product; onAdd: (p: Product) => void }) {
+  const gallery = [...new Set([product.image, ...(product.gallery || [])])];
+  const [activeImage, setActiveImage] = useState(0);
+  const lastPointerX = useRef<number | null>(null);
+  const lastImageChangeAt = useRef(0);
+
+  function moveGallery(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (gallery.length < 2) return;
+    if (lastPointerX.current === null) {
+      lastPointerX.current = event.clientX;
+      return;
+    }
+    const delta = event.clientX - lastPointerX.current;
+    if (Math.abs(delta) < 52 || Date.now() - lastImageChangeAt.current < 320) return;
+    setActiveImage(current => Math.max(0, Math.min(gallery.length - 1, current + (delta > 0 ? 1 : -1))));
+    lastPointerX.current = event.clientX;
+    lastImageChangeAt.current = Date.now();
+  }
+
+  return <article className="product"><div className="product-media"><a href={`/products/${product.id}`} className="product-image product-link" onMouseEnter={event => { lastPointerX.current = event.clientX; }} onMouseMove={moveGallery} onMouseLeave={() => { setActiveImage(0); lastPointerX.current = null; lastImageChangeAt.current = 0; }} aria-label={`${product.brand} ${product.name}, фото ${activeImage + 1} из ${gallery.length}`}><img className="product-image-main" src={gallery[activeImage]} alt={`${product.brand} ${product.name}`} loading="lazy"/>{!product.stock && <span className="tag">НЕТ В НАЛИЧИИ</span>}</a></div><div className="product-info"><div><p className="product-brand">{product.brand}</p><h3><a href={`/products/${product.id}`}>{product.name}</a></h3><div className="product-features"><span><FeatureIcon type="mechanism" />{mechanismName[product.mechanism]}</span><span><FeatureIcon type="material" />{product.case_material}</span><span><FeatureIcon type="crystal" />{product.crystal === "Сапфировое" ? "Сапфир" : product.crystal}</span></div></div><strong>{money(product.price)}</strong></div><div className="product-actions"><button className="add" disabled={!product.stock} onClick={() => onAdd(product)}>{product.stock ? "Добавить в корзину" : "Нет в наличии"}<span>→</span></button></div></article>;
 }
 
 export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [catalogBackground, setCatalogBackground] = useState<CatalogBackground>({ url: null, kind: null });
   const [category, setCategory] = useState("Все часы");
   const [mechanism, setMechanism] = useState("all");
   const [brand, setBrand] = useState("all");
@@ -24,49 +48,47 @@ export default function Home() {
   const [maxPrice, setMaxPrice] = useState("all");
   const [diameter, setDiameter] = useState("all");
   const [query, setQuery] = useState("");
-  const [compare, setCompare] = useState<number[]>([]);
+  const [sort, setSort] = useState("featured");
+  const [view, setView] = useState<"wide" | "compact">("wide");
   const { cart, ready: cartReady, update: updateCart } = useCart();
-  const [cartOpen, setCartOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
 
   const loadProducts = () => request<Product[]>("/api/products").then(setProducts).then(() => setError("")).catch(() => setError("Не удалось загрузить каталог. Проверьте, запущен ли сервер."));
-  useEffect(() => { loadProducts().finally(() => setLoading(false)); if (new URLSearchParams(window.location.search).get("cart") === "1") setCartOpen(true); }, []);
+  useEffect(() => {
+    loadProducts().finally(() => setLoading(false));
+    request<CatalogBackground>("/api/catalog-background").then(setCatalogBackground).catch(() => setCatalogBackground({ url: null, kind: null }));
+    if (new URLSearchParams(window.location.search).get("cart") === "1") window.location.replace("/cart");
+  }, []);
   const brands = useMemo(() => Array.from(new Set(products.map(p => p.brand))), [products]);
   const filtered = useMemo(() => products.filter(p => {
     const text = `${p.brand} ${p.name}`.toLowerCase();
     const priceOk = maxPrice === "all" || (maxPrice === "100000+" ? p.price >= 100000 : p.price <= Number(maxPrice));
     return (category === "Все часы" || p.category === category) && (mechanism === "all" || p.mechanism === mechanism) && (brand === "all" || p.brand === brand) && (gender === "all" || p.gender === gender) && (country === "all" || p.country === country) && (diameter === "all" || (diameter === "small" ? p.diameter < 38 : diameter === "large" ? p.diameter >= 41 : p.diameter >= 38 && p.diameter <= 40)) && priceOk && text.includes(query.toLowerCase().trim());
   }), [products, category, mechanism, brand, gender, country, maxPrice, diameter, query]);
-  const count = Object.values(cart).reduce((sum, value) => sum + value, 0);
-  const cartProducts = products.filter(p => cart[p.id]);
-  const total = cartProducts.reduce((sum, p) => sum + p.price * cart[p.id], 0);
-  const invalidStock = cartProducts.some(p => cart[p.id] > p.stock);
-  const unavailableIds = Object.keys(cart).filter(id => !products.some(p => p.id === Number(id)));
-  function add(product: Product) { if (!cartReady) return; updateCart(current => ({ ...current, [product.id]: Math.min((current[product.id] || 0) + 1, product.stock, 20) })); setMessage(`${product.name} добавлены в корзину`); }
-  function toggleCompare(product: Product) { setCompare(current => current.includes(product.id) ? current.filter(id => id !== product.id) : current.length < 4 ? [...current, product.id] : current); }
-  function resetFilters() { setCategory("Все часы"); setMechanism("all"); setBrand("all"); setGender("all"); setCountry("all"); setMaxPrice("all"); setDiameter("all"); setQuery(""); }
-  function change(id: number, amount: number) { updateCart(current => { const next = { ...current }; next[id] = Math.max(0, (next[id] || 0) + amount); if (!next[id]) delete next[id]; return next; }); }
-  async function submit(event: React.FormEvent) { event.preventDefault(); setSubmitting(true); try { const order = await request<{ id: number; total: number }>("/api/orders", { method: "POST", body: JSON.stringify({ customer_name: name, phone, items: Object.entries(cart).map(([id, quantity]) => ({ product_id: Number(id), quantity })) }) }); updateCart(() => ({})); setName(""); setPhone(""); setCartOpen(false); setMessage(`Заказ №${order.id} создан на сумму ${money(order.total)}.`); await loadProducts(); } catch (err) { setMessage(err instanceof Error ? err.message : "Ошибка оформления заказа"); } finally { setSubmitting(false); } }
-  const featured = products.find(p => p.featured) || products[0];
-  const popular = products.filter(p => p.featured).slice(0, 3);
-  return <>
-    <Header count={count} onCart={() => setCartOpen(true)} />
-    <main id="top">
-      <section className="hero hero-commerce"><div className="hero-shade"/><div className="hero-content"><p className="eyebrow">TIME WATCH · ИЗБРАННАЯ МОДЕЛЬ</p><h1>{featured ? <>{featured.brand}<br/><em>{featured.name}</em></> : <>Время выбрать<br/><em>своё.</em></>}</h1><p>{featured?.description || "Часы с характером, точностью и вниманием к каждой детали."}</p><div className="hero-buy"><strong>{featured ? money(featured.price) : ""}</strong><a className="button lime" href="#catalog">Смотреть коллекцию <span>↗</span></a></div></div><div className="hero-index">01 / 06 <span>ДЕТАЛИ ИМЕЮТ ЗНАЧЕНИЕ</span></div></section>
-      <section className="perks"><div><strong>01</strong><span>Проверка подлинности<small>Каждые часы проходят проверку перед отправкой</small></span></div><div><strong>02</strong><span>Гарантия 24 месяца<small>Документы и сервисная поддержка Time Watch</small></span></div><div><strong>03</strong><span>Доставка по России<small>Бережная упаковка и страхование заказа</small></span></div></section>
-      <section className="featured-section wrap"><div className="section-head"><div><p className="eyebrow dark">TIME WATCH / РЕДАКЦИЯ</p><h2>Новинки и<br/>популярные модели</h2></div><a className="text-link" href="#catalog">Смотреть все часы ↗</a></div><div className="grid featured-grid">{popular.map(p => <ProductCard key={p.id} product={p} onAdd={add} selected={compare.includes(p.id)} onCompare={toggleCompare}/>)}</div></section>
-      <section className="catalog wrap" id="catalog"><div className="section-head"><div><p className="eyebrow dark">КАТАЛОГ TIME WATCH</p><h2>Выберите<br/>свою модель</h2></div><p>{filtered.length} моделей в подборке<br/>с актуальными характеристиками</p></div><div className="catalog-layout"><aside className="filter-panel"><div className="filter-heading"><b>Фильтры</b><button onClick={resetFilters}>Сбросить</button></div><label>Поиск<input value={query} onChange={e => setQuery(e.target.value)} placeholder="Бренд или модель"/></label><label>Категория<select value={category} onChange={e => setCategory(e.target.value)}>{categories.map(x => <option key={x}>{x}</option>)}</select></label><label>Бренд<select value={brand} onChange={e => setBrand(e.target.value)}><option value="all">Все бренды</option>{brands.map(x => <option key={x}>{x}</option>)}</select></label><label>Цена<select value={maxPrice} onChange={e => setMaxPrice(e.target.value)}><option value="all">Любая цена</option><option value="50000">До 50 000 ₽</option><option value="100000">До 100 000 ₽</option><option value="100000+">От 100 000 ₽</option></select></label><label>Механизм<select value={mechanism} onChange={e => setMechanism(e.target.value)}><option value="all">Любой</option><option value="automatic">Автоматика</option><option value="mechanical">Механика</option><option value="quartz">Кварц</option></select></label><label>Диаметр корпуса<select value={diameter} onChange={e => setDiameter(e.target.value)}><option value="all">Любой размер</option><option value="small">До 38 мм</option><option value="medium">38–40 мм</option><option value="large">От 41 мм</option></select></label><label>Коллекция<select value={gender} onChange={e => setGender(e.target.value)}><option value="all">Мужские и женские</option><option>Мужские</option><option>Женские</option><option>Унисекс</option></select></label><label>Страна<select value={country} onChange={e => setCountry(e.target.value)}><option value="all">Любая страна</option>{Array.from(new Set(products.map(p => p.country))).map(x => <option key={x}>{x}</option>)}</select></label></aside><div className="catalog-results"><div className="catalog-toolbar"><span>{filtered.length} моделей</span><div className="category-pills">{categories.map(x => <button key={x} className={category === x ? "selected" : ""} onClick={() => setCategory(x)}>{x}</button>)}</div></div>{loading ? <p className="state">Загружаем каталог…</p> : error ? <div className="state">{error} <button className="link-button" onClick={loadProducts}>Повторить</button></div> : filtered.length ? <div className="grid">{filtered.map(product => <ProductCard key={product.id} product={product} onAdd={add} selected={compare.includes(product.id)} onCompare={toggleCompare}/>)}</div> : <p className="state">По этим параметрам моделей не найдено.</p>}</div></div></section>
-      <section className="service-section wrap" id="service"><div className="service-copy"><p className="eyebrow dark">СЕРВИС TIME WATCH</p><h2>Уверенность<br/>в каждой детали</h2><p>Проверяем происхождение, состояние и комплектность каждой модели. После покупки остаёмся на связи: гарантия, обслуживание и консультация мастера включены в опыт Time Watch.</p><a className="button dark-button" href="mailto:hello@timewatch.store">Задать вопрос <span>↗</span></a></div><div className="service-image"><img src="/assets/service.jpg" alt="Детали часов Time Watch"/></div></section>
-      <section className="review-section wrap"><div className="section-head"><div><p className="eyebrow dark">ОТЗЫВЫ ПОКУПАТЕЛЕЙ</p><h2>Выбирают<br/>с доверием</h2></div></div><div className="review-grid"><blockquote><div>★★★★★</div><p>«Помогли выбрать размер корпуса и честно рассказали о нюансах механизма. Часы приехали аккуратно упакованными, выглядят ещё лучше, чем на фото.»</p><cite>Алексей · Москва</cite></blockquote><blockquote><div>★★★★★</div><p>«Понравился спокойный подход без давления. Получила документы, гарантию и понятную консультацию по уходу.»</p><cite>Марина · Санкт-Петербург</cite></blockquote><blockquote><div>★★★★★</div><p>«Заказывал подарок, менеджер помог подобрать ремешок и упаковку. Всё приехало вовремя, впечатления отличные.»</p><cite>Илья · Казань</cite></blockquote></div></section>
-    </main>
-    <footer><div><a className="logo" href="#top">TIME<span>WATCH</span><i>.</i></a><p>Ваше время. Ваш стиль.</p></div><div><b>Навигация</b><a href="#catalog">Каталог</a><a href="#service">Сервис</a></div><div><b>Помощь</b><a href="mailto:hello@timewatch.store">Связаться с нами</a><a href="#service">Гарантия</a><a href="#top">Доставка</a></div><p className="footer-note">Тестовая версия магазина · подключение оплаты, доставки и личного кабинета запланировано</p></footer>
-    {compare.length > 0 && <div className="compare-bar"><span>В сравнении: <b>{compare.length} из 4</b></span><div>{compare.map(id => { const p = products.find(x => x.id === id); return p ? <span key={id}>{p.brand} {p.name}<button onClick={() => toggleCompare(p)} aria-label="Убрать из сравнения">×</button></span> : null; })}</div><button className="button" onClick={() => setMessage("Сравнение моделей готовится к запуску")}>Сравнить модели ↗</button></div>}
-    {message && <div className="toast" role="status"><span>{message}</span><button onClick={() => setMessage("")} aria-label="Закрыть уведомление">×</button></div>}
-    {cartOpen && <div className="drawer-backdrop" onClick={() => setCartOpen(false)}><aside className="drawer" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Корзина"><div className="drawer-head"><h2>Корзина</h2><button onClick={() => setCartOpen(false)} aria-label="Закрыть">×</button></div>{count ? <><div className="cart-list">{cartProducts.map(p => <div className="cart-item" key={p.id}><img src={p.image} alt=""/><div><b><a href={`/products/${p.id}`}>{p.brand} {p.name}</a></b><span>{money(p.price)}</span><div className="quantity"><button onClick={() => change(p.id, -1)} aria-label="Уменьшить">−</button><span>{cart[p.id]}</span><button disabled={cart[p.id] >= Math.min(p.stock, 20)} onClick={() => change(p.id, 1)} aria-label="Увеличить">+</button></div></div></div>)}</div><div className="total"><span>Итого</span><b>{money(total)}</b></div><form onSubmit={submit} className="checkout"><label>Ваше имя<input required minLength={2} value={name} onChange={e => setName(e.target.value)} autoComplete="name"/></label><label>Телефон<input required minLength={5} type="tel" value={phone} onChange={e => setPhone(e.target.value)} autoComplete="tel"/></label><button className="button lime" disabled={submitting || invalidStock || unavailableIds.length > 0}>{submitting ? "Оформляем…" : "Оформить заказ"}</button><small>Тестовый заказ. Онлайн-оплата и доставка подключаются на следующем этапе.</small></form></> : <p className="empty-cart">Здесь пока пусто. Выберите часы в каталоге.</p>}</aside></div>}
-  </>;
+  const sorted = useMemo(() => [...filtered].sort((a, b) => sort === "price-low" ? a.price - b.price : sort === "price-high" ? b.price - a.price : sort === "name" ? a.name.localeCompare(b.name) : Number(b.featured) - Number(a.featured) || a.id - b.id), [filtered, sort]);
+  const featured = products.find(p=>p.featured) || products[0];
+  function add(product: Product) {
+    if (!cartReady) return;
+    if ((cart[product.id] || 0) >= Math.min(20, product.stock)) { setMessage("Достигнуто доступное количество."); return; }
+    updateCart(current=>({...current, [product.id]:Math.min((current[product.id] || 0)+1,product.stock,20)}));
+    setMessage("«" + product.name + "» добавлены в корзину.");
+  }
+  function resetFilters() { setCategory("Все часы"); setMechanism("all"); setBrand("all"); setGender("all"); setCountry("all"); setMaxPrice("all"); setDiameter("all"); setQuery(""); setSort("featured"); }
+  return <main id="top"><Hero background={catalogBackground} poster={catalogBackground.url === "/assets/imperial-tourbillon.webm" ? "/assets/imperial-tourbillon-poster.webp" : featured?.image || "/assets/hero.jpg"}/>
+    <ModelGallery />
+    <section className="salon shop-collection" id="catalog">
+      <p className="overline">Time Watch / Коллекция</p><div className="collection-title"><h1>Каталог часов</h1><a href="#atelier">В мастерскую ↓</a></div>
+      <div className="shop-tools"><button onClick={()=>setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}>Фильтры {filtersOpen ? "−" : "+"}</button>
+        <label>Порядок <select value={sort} onChange={e=>setSort(e.target.value)}><option value="featured">Рекомендуемые</option><option value="price-low">Сначала дешевле</option><option value="price-high">Сначала дороже</option><option value="name">По названию</option></select></label>
+        <button onClick={()=>setView(view==="wide" ? "compact" : "wide")} aria-pressed={view==="compact"}>Компактный вид</button></div>
+      {filtersOpen && <div className="shop-filters"><label>Поиск<input value={query} onChange={e => setQuery(e.target.value)} placeholder="Бренд или модель"/></label><label>Категория<select value={category} onChange={e => setCategory(e.target.value)}>{categories.map(x => <option key={x}>{x}</option>)}</select></label><label>Бренд<select value={brand} onChange={e => setBrand(e.target.value)}><option value="all">Все бренды</option>{brands.map(x => <option key={x}>{x}</option>)}</select></label><label>Цена<select value={maxPrice} onChange={e => setMaxPrice(e.target.value)}><option value="all">Любая цена</option><option value="50000">До 50 000 ₽</option><option value="100000">До 100 000 ₽</option><option value="100000+">От 100 000 ₽</option></select></label><label>Механизм<select value={mechanism} onChange={e => setMechanism(e.target.value)}><option value="all">Любой</option><option value="automatic">Автоматика</option><option value="mechanical">Механика</option><option value="quartz">Кварц</option></select></label><label>Диаметр корпуса<select value={diameter} onChange={e => setDiameter(e.target.value)}><option value="all">Любой размер</option><option value="small">До 38 мм</option><option value="medium">38–40 мм</option><option value="large">От 41 мм</option></select></label><label>Коллекция<select value={gender} onChange={e => setGender(e.target.value)}><option value="all">Мужские и женские</option><option>Мужские</option><option>Женские</option><option>Унисекс</option></select></label><label>Страна<select value={country} onChange={e => setCountry(e.target.value)}><option value="all">Любая страна</option>{Array.from(new Set(products.map(p => p.country))).map(x => <option key={x}>{x}</option>)}</select></label><button className="under" onClick={resetFilters}>Сбросить фильтры</button></div>}
+      {loading ? <p>Загружаем каталог…</p> : error ? <p role="alert">{error} <button onClick={loadProducts}>Повторить</button></p> :
+      sorted.length ? <div className={sorted.length === 1 ? "catalog-pair" : ""}><div className={"shop-cards " + view}>{sorted.map(product=><ProductCard key={product.id} product={product} onAdd={add}/>)}</div>{sorted.length === 1 && sorted[0].gallery?.length > 1 && <a className="catalog-detail-photo" href={"/products/"+sorted[0].id+"/specs"}><img src={sorted[0].gallery.find(url=>url!==sorted[0].image) || sorted[0].image} alt={"Циферблат "+sorted[0].name}/><span>Характеристики модели ↗</span></a>}</div> :
+      <p>Модели не найдены. <button className="under" onClick={resetFilters}>Сбросить фильтры</button></p>}
+    </section><Atelier/>
+    {message && <div className="shop-toast" role="status">{message} <a href="/cart">В корзину →</a><button onClick={()=>setMessage("")} aria-label="Закрыть уведомление">×</button></div>}
+    </main>;
 }
