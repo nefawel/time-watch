@@ -9,8 +9,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from .db import get_db
-from .models import Customer, CustomerSession, Order
+from .models import Customer, CustomerSession, LoginThrottle, Order
 from .schemas import OrderOut
+from .config import settings
 
 router = APIRouter(prefix="/api/account")
 Db = Annotated[Session, Depends(get_db)]
@@ -65,7 +66,8 @@ def start_session(db, customer, request, response):
     db.execute(delete(CustomerSession).where(CustomerSession.expires <= int(time.time())))
     db.add(CustomerSession(digest=session_digest(token), customer_id=customer.id, expires=int(time.time()) + TTL))
     db.commit()
-    response.set_cookie(COOKIE, token, max_age=TTL, httponly=True, secure=request.url.scheme == "https", samesite="lax", path="/")
+    secure = settings.app_environment == "production" or request.url.scheme == "https"
+    response.set_cookie(COOKIE, token, max_age=TTL, httponly=True, secure=secure, samesite="lax", path="/")
     return public(customer)
 
 @router.post("/register", status_code=201)
@@ -83,10 +85,32 @@ def register(data: Registration, request: Request, response: Response, db: Db):
 
 @router.post("/login")
 def login(data: Credentials, request: Request, response: Response, db: Db):
+    now = int(time.time())
+    db.execute(delete(LoginThrottle).where(LoginThrottle.updated_at < now - 86400))
+    client = request.client.host if request.client else "unknown"
+    subjects = [hashlib.sha256(f"customer:{data.email}:{client}".encode()).hexdigest()]
+    throttles = [db.get(LoginThrottle, subject) for subject in subjects]
+    if any(item and item.locked_until and item.locked_until > now for item in throttles):
+        raise HTTPException(429, "Слишком много попыток входа. Повторите позже.")
     customer = db.scalar(select(Customer).where(Customer.email == data.email))
     salt, stored = customer.password_hash.split(".") if customer else ("00" * 16, "00" * 32)
     if not secrets.compare_digest(password_digest(data.password, bytes.fromhex(salt)), stored) or customer is None:
+        for subject, throttle in zip(subjects, throttles):
+            failures = throttle.failures + 1 if throttle else 1
+            if throttle is None:
+                throttle = LoginThrottle(subject=subject, failures=failures, updated_at=now)
+                db.add(throttle)
+            else:
+                throttle.failures = failures
+                throttle.updated_at = now
+            if failures >= 5:
+                throttle.locked_until = now + 900
+        db.commit()
         raise HTTPException(401, "Проверьте почту и пароль")
+    for subject in subjects:
+        throttle = db.get(LoginThrottle, subject)
+        if throttle:
+            db.delete(throttle)
     return start_session(db, customer, request, response)
 
 @router.get("/me")

@@ -1,0 +1,75 @@
+.page {
+  width: min(900px, calc(100% - 36px));
+  margin: 0 auto;
+  padding: clamp(38px, 7vw, 96px) 0;
+}
+
+.eyebrow {
+  margin-bottom: 18px;
+}
+
+.title {
+  margin: 0;
+  font: 500 clamp(42px, 7vw, 76px) / 1.04 "Playfair Display", Georgia, serif;
+  letter-spacing: -0.035em;
+}
+
+.introduction {
+  max-width: 64ch;
+  margin: 20px 0 28px;
+  color: var(--dim, #6f746b);
+  font-size: clamp(16px, 2vw, 19px);
+  line-height: 1.7;
+}
+
+.notice {
+  border: 1px solid #cfc6ae;
+  border-left: 4px solid #867653;
+  border-radius: 8px;
+  background: #f2eee3;
+  padding: 16px 18px;
+  color: #4e4a3d;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.sections {
+  display: grid;
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.section {
+  border: 1px solid var(--line, #dddfd7);
+  border-radius: 10px;
+  background: #fffdf8;
+  padding: clamp(20px, 3vw, 30px);
+}
+
+.section h2 {
+  margin: 0 0 12px;
+  font: 500 clamp(23px, 3vw, 30px) / 1.2 "Playfair Display", Georgia, serif;
+}
+
+.section p {
+  margin: 0 0 10px;
+  color: var(--dim, #6f746b);
+  font-size: 15px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.section p:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 560px) {
+  .page {
+    width: min(100% - 28px, 900px);
+  }
+
+  .notice,
+  .section p {
+    font-size: 14px;
+  }
+}

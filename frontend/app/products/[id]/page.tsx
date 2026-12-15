@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { ProductAccordions } from "./sections";
 import { useCart } from "../../cart";
-import { Product, mechanismName, money, request } from "../../lib";
+import { Product, mechanismName, money, request, structuredDataJson } from "../../lib";
 
 export default function ProductPage() {
   const { id } = useParams<{ id: string }>();
@@ -17,11 +17,21 @@ export default function ProductPage() {
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const touchStartX = useRef<number | null>(null);
+  const suppressTapUntil = useRef(0);
+  const gallery = product ? [...new Set([product.image, ...(product.gallery || [])])] : [];
 
   useEffect(() => {
     if (!/^[1-9]\d*$/.test(id)) { setError("Товар не найден."); return; }
     request<Product>(`/api/products/${id}`).then(value => {
       setProduct(value);
+      try {
+        const previous: unknown = JSON.parse(localStorage.getItem("timewatch-recently-viewed") || "[]");
+        const ids = Array.isArray(previous) ? previous.filter((item): item is number => Number.isInteger(item)) : [];
+        localStorage.setItem("timewatch-recently-viewed", JSON.stringify([value.id, ...ids.filter(item => item !== value.id)].slice(0, 8)));
+      } catch {
+        localStorage.setItem("timewatch-recently-viewed", JSON.stringify([value.id]));
+      }
     }).catch(err => setError(err instanceof Error ? err.message : "Не удалось загрузить товар."));
   }, [id]);
 
@@ -31,17 +41,47 @@ export default function ProductPage() {
   }, []);
 
   useEffect(() => {
-    if (!lightboxOpen) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setLightboxOpen(false); };
-    document.addEventListener("keydown", onKey);
+    if (!lightboxOpen && !favoritesOpen) return;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = document.querySelector<HTMLElement>(lightboxOpen ? ".lightbox" : ".favorites-panel");
+    const focusable = () => dialog?.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])') ?? [];
+    focusable()[0]?.focus();
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
-  }, [lightboxOpen]);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { setLightboxOpen(false); setFavoritesOpen(false); }
+      if (lightboxOpen && gallery.length > 1 && event.key === "ArrowLeft") setActiveImage(index => (index + gallery.length - 1) % gallery.length);
+      if (lightboxOpen && gallery.length > 1 && event.key === "ArrowRight") setActiveImage(index => (index + 1) % gallery.length);
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      if (!items.length) return;
+      if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items[items.length - 1].focus(); }
+      else if (!event.shiftKey && document.activeElement === items[items.length - 1]) { event.preventDefault(); items[0].focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus();
+    };
+  }, [lightboxOpen, favoritesOpen, gallery.length]);
 
-  const gallery = product ? [...new Set([product.image, ...(product.gallery || [])])] : [];
+  function onGalleryTouchStart(event: React.TouchEvent<HTMLButtonElement>) {
+    touchStartX.current = event.changedTouches[0]?.clientX ?? null;
+  }
+  function onGalleryTouchEnd(event: React.TouchEvent<HTMLButtonElement>) {
+    const start = touchStartX.current;
+    const end = event.changedTouches[0]?.clientX;
+    touchStartX.current = null;
+    if (start === null || end === undefined || gallery.length < 2 || Math.abs(end - start) < 48) return;
+    event.preventDefault();
+    suppressTapUntil.current = Date.now() + 500;
+    setActiveImage(index => (index + (end < start ? 1 : gallery.length - 1)) % gallery.length);
+  }
   function add() {
     if (!product) return;
-    update(current => ({ ...current, [product.id]: Math.min((current[product.id] || 0) + 1, product.stock, 20) }));
+    const available = product.available_stock ?? product.stock;
+    update(current => ({ ...current, [product.id]: Math.min((current[product.id] || 0) + 1, available, 20) }));
     setAdded(true);
   }
   function toggleFavorite() {
@@ -59,21 +99,46 @@ export default function ProductPage() {
     <main className="product-detail wrap">
       <div className="detail-breadcrumb"><a href="/">Главная</a><span>/</span><a href="/#catalog">Каталог</a><span>/</span><span>{product?.brand || "Модель"}</span><span>/</span><b>{product?.name || ""}</b></div>
       {error ? <p className="state">{error} <a className="link-button" href="/#catalog">Перейти в каталог</a></p> : !product ? <p className="state">Загружаем товар…</p> : <>
-        <div className="detail-grid">
-          <div className="detail-gallery"><div className="detail-thumbs">{gallery.map((image, index) => <button type="button" key={image} className={activeImage === index ? "active" : ""} onClick={() => setActiveImage(index)}><img src={image} alt={`Фото ${index + 1}`}/></button>)}</div><div><button className="detail-image" onClick={() => setLightboxOpen(true)} aria-label="Открыть фото на весь экран"><img src={gallery[activeImage]} alt={`${product.brand} ${product.name}`}/></button>{product.video && <video className="detail-video" src={product.video} controls preload="metadata" aria-label={`Видео ${product.brand} ${product.name}`} />}</div></div>
-          <div className="detail-copy salon-detail"><p className="overline">{product.brand} · {mechanismName[product.mechanism]}</p>
-            <h1>{product.name}</h1><p>{product.dial_color} · {product.diameter} мм</p>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: structuredDataJson({
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "Product",
+              name: `${product.brand} ${product.name}`,
+              description: product.description,
+              image: gallery.map((image) => new URL(image, process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").toString()),
+              brand: { "@type": "Brand", name: product.brand },
+              offers: { "@type": "Offer", priceCurrency: "RUB", price: product.price, availability: (product.available_stock ?? product.stock) > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock", url: new URL(`/products/${product.id}`, process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").toString() },
+            },
+            {
+              "@type": "BreadcrumbList",
+              itemListElement: [
+                { "@type": "ListItem", position: 1, name: "Главная", item: new URL("/", process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").toString() },
+                { "@type": "ListItem", position: 2, name: "Каталог", item: new URL("/#catalog", process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").toString() },
+                { "@type": "ListItem", position: 3, name: `${product.brand} ${product.name}`, item: new URL(`/products/${product.id}`, process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").toString() },
+              ],
+            },
+          ],
+        }) }} />
+        <div className="detail-grid" data-reveal="true">
+          <div className="detail-gallery"><div className="detail-thumbs" role="group" aria-label="Фотографии товара">{gallery.map((image, index) => <button type="button" key={image} className={activeImage === index ? "active" : ""} aria-label={`Показать фото ${index + 1}`} aria-pressed={activeImage === index} onClick={() => setActiveImage(index)}><img src={image} alt=""/></button>)}</div><div><button className="detail-image" onClick={() => { if (Date.now() >= suppressTapUntil.current) setLightboxOpen(true); }} onTouchStart={onGalleryTouchStart} onTouchEnd={onGalleryTouchEnd} aria-label={`Фото ${activeImage + 1} из ${gallery.length}. Нажмите для увеличения, проведите пальцем для смены фото.`}><img src={gallery[activeImage]} alt={`${product.brand} ${product.name}`}/><span className="gallery-count">{activeImage + 1} / {gallery.length}</span><span className="zoom-hint">Увеличить</span></button>{product.video && <video className="detail-video" src={product.video} controls preload="metadata" aria-label={`Видео ${product.brand} ${product.name}`} />}</div></div>
+          <div className="detail-copy salon-detail"><p className="overline">{[product.brand, product.specs_verified && product.mechanism ? mechanismName[product.mechanism] : ""].filter(Boolean).join(" · ")}</p>
+            {product.is_demo && <p className="demo-product-note">Демонстрационная модель · только локальный макет</p>}
+            <h1>{product.name}</h1>{product.sku && <p className="detail-sku">Артикул {product.sku}</p>}
+            {product.specs_verified && <p className="detail-subtitle">{[product.dial_color, product.diameter ? `${product.diameter} мм` : ""].filter(Boolean).join(" · ")}</p>}
+            {product.description && <p className="detail-description">{product.description}</p>}
             <div className="detail-price-row"><p className="detail-price">{money(product.price)}</p></div>
-            <p>{product.stock ? "В наличии" : "Нет в наличии"}</p><div className="buy-row">
-              <button className="solid" disabled={!ready || (cart[product.id] || 0) >= Math.min(product.stock, 20)} onClick={add}>Добавить в корзину</button>
+            <p className="detail-stock">{(product.available_stock ?? product.stock) ? `В наличии ${(product.available_stock ?? product.stock)} шт.` : "Нет в наличии"}</p><div className="buy-row">
+              <button className="solid" disabled={!ready || (cart[product.id] || 0) >= Math.min(product.available_stock ?? product.stock, 20)} onClick={add}>Добавить в корзину</button>
               <button className="favorite-toggle" aria-label="В избранное" aria-pressed={isFavorite} onClick={toggleFavorite}>{isFavorite ? "♥" : "♡"}</button></div>
             {added && <p role="status">Добавлено. <a href="/cart">Перейти в корзину →</a></p>}
             {favorites.length > 0 && <button className="under" onClick={()=>setFavoritesOpen(true)}>Моё избранное ({favorites.length})</button>}
+            <nav className="detail-purchase-links" aria-label="Информация о покупке"><a href="/payment-delivery">Оплата и доставка <span>↗</span></a><a href="/returns">Возврат и обмен <span>↗</span></a>{product.specs_verified && product.warranty_terms && <a href="/terms">Условия гарантии <span>↗</span></a>}</nav>
           </div>
         </div>
         <ProductAccordions product={product} id={id} />
-        {favoritesOpen && <div className="favorites-backdrop" onClick={() => setFavoritesOpen(false)}><aside className="favorites-panel" onClick={event => event.stopPropagation()} role="dialog" aria-modal="true" aria-label="Избранное"><div className="favorites-head"><h2>Избранное</h2><button onClick={() => setFavoritesOpen(false)} aria-label="Закрыть">×</button></div>{favoriteProducts.length ? <div className="favorites-list">{favoriteProducts.map(item => <a href={`/products/${item.id}`} key={item.id} className="favorite-item"><img src={item.image} alt=""/><span><b>{item.brand}</b>{item.name}<small>{money(item.price)}</small></span><button onClick={event => { event.preventDefault(); setFavorites(current => { const next = current.filter(value => value !== item.id); localStorage.setItem("timewatch-favorites", JSON.stringify(next)); return next; }); }} aria-label="Удалить из избранного">×</button></a>)}</div> : <p className="favorites-empty">Вы ещё не добавили модели в избранное.</p>}</aside></div>}
-        {lightboxOpen && <div className="lightbox" role="dialog" aria-modal="true" aria-label="Просмотр фотографии" onClick={() => setLightboxOpen(false)}><button className="lightbox-close" onClick={() => setLightboxOpen(false)} aria-label="Закрыть">×</button><button className="lightbox-prev" onClick={event => { event.stopPropagation(); setActiveImage(index => (index + gallery.length - 1) % gallery.length); }} aria-label="Предыдущее фото">‹</button><img src={gallery[activeImage]} alt={`${product.brand} ${product.name}, крупный план`} onClick={event => event.stopPropagation()}/><button className="lightbox-next" onClick={event => { event.stopPropagation(); setActiveImage(index => (index + 1) % gallery.length); }} aria-label="Следующее фото">›</button></div>}
+        {favoritesOpen && <div className="favorites-backdrop" onClick={() => setFavoritesOpen(false)}><aside className="favorites-panel" onClick={event => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="product-favorites-title" tabIndex={-1}><div className="favorites-head"><h2 id="product-favorites-title">Избранное</h2><button type="button" onClick={() => setFavoritesOpen(false)} aria-label="Закрыть">×</button></div>{favoriteProducts.length ? <div className="favorites-list">{favoriteProducts.map(item => <div key={item.id} className="favorite-item"><a href={`/products/${item.id}`} className="favorite-item-link"><img src={item.image} alt={`${item.brand} ${item.name}`}/><span><b>{item.brand}</b>{item.name}<small>{money(item.price)}</small></span></a><button type="button" onClick={() => { setFavorites(current => { const next = current.filter(value => value !== item.id); localStorage.setItem("timewatch-favorites", JSON.stringify(next)); return next; }); }} aria-label={`Удалить ${item.name} из избранного`}>×</button></div>)}</div> : <p className="favorites-empty">Вы ещё не добавили модели в избранное.</p>}</aside></div>}
+        {lightboxOpen && <div className="lightbox" role="dialog" aria-modal="true" aria-label="Просмотр фотографии" tabIndex={-1} onClick={() => setLightboxOpen(false)}><button className="lightbox-close" onClick={() => setLightboxOpen(false)} aria-label="Закрыть">×</button>{gallery.length > 1 && <button className="lightbox-prev" onClick={event => { event.stopPropagation(); setActiveImage(index => (index + gallery.length - 1) % gallery.length); }} aria-label="Предыдущее фото">‹</button>}<img src={gallery[activeImage]} alt={`${product.brand} ${product.name}, крупный план`} onClick={event => event.stopPropagation()}/>{gallery.length > 1 && <button className="lightbox-next" onClick={event => { event.stopPropagation(); setActiveImage(index => (index + 1) % gallery.length); }} aria-label="Следующее фото">›</button>}</div>}
       </>}
     </main>
   </>;

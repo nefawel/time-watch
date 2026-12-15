@@ -1,9 +1,24 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { Metadata } from "next";
 import { modelLines } from "../../models";
 
 export function generateStaticParams() {
   return modelLines.map(model => ({ slug: model.slug }));
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const model = modelLines.find(item => item.slug === slug);
+  if (!model) notFound();
+
+  const url = `/models/${model.slug}`;
+  return {
+    title: `${model.name} — Time Watch`,
+    description: model.description,
+    alternates: { canonical: url },
+    openGraph: { type: "website", title: `${model.name} — Time Watch`, description: model.description, url, images: [model.image] },
+  };
 }
 
 export default async function ModelPage({ params }: { params: Promise<{ slug: string }> }) {

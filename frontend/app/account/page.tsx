@@ -2,7 +2,47 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Customer, money, Order, request } from "../lib";
 
-const statuses: Record<string, string> = { new: "Принят", confirmed: "Подтверждён", completed: "Завершён" };
+const statuses: Record<string, string> = { new: "Ожидает подтверждения", confirmed: "Подтверждён", processing: "Собирается", shipped: "Отправлен", completed: "Завершён", cancelled: "Отменён", refunded: "Возврат выполнен" };
+const paymentStatuses: Record<string, string> = {
+  manual_pending: "ожидает подтверждения магазином",
+  pending: "ожидает подтверждения",
+  paid: "оплачено",
+  manual_paid: "оплата подтверждена магазином",
+  failed: "не оплачено",
+  cancelled: "отменено",
+  expired: "время оплаты истекло",
+  refunded: "возврат выполнен",
+};
+
+function ReviewForm({ order, productId, productName }: { order: Order; productId: number; productName: string }) {
+  const [submitted, setSubmitted] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setNotice("");
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    try {
+      await request(`/api/products/${productId}/reviews`, {
+        method: "POST",
+        body: JSON.stringify({ order_id: order.id, rating: Number(fields.rating), title: fields.title, body: fields.body }),
+      });
+      setSubmitted(true);
+      setNotice("Отзыв отправлен на модерацию.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Не удалось отправить отзыв.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return submitted ? <p role="status">{notice}</p> : <details className="password-settings"><summary>Оставить отзыв: {productName}</summary><form className="shop-form" onSubmit={send}>
+    <label>Оценка<select name="rating" defaultValue="5"><option value="5">5 — отлично</option><option value="4">4 — хорошо</option><option value="3">3 — нормально</option><option value="2">2 — плохо</option><option value="1">1 — очень плохо</option></select></label>
+    <label>Заголовок<input name="title" maxLength={120}/></label>
+    <label>Отзыв<textarea name="body" required minLength={10} maxLength={3000}/></label>
+    <button className="solid" disabled={busy}>{busy ? "Отправляем…" : "Отправить отзыв"}</button><p role="status">{notice}</p>
+  </form></details>;
+}
 
 function PasswordSettings() {
   const [message, setMessage] = useState("");
@@ -84,7 +124,7 @@ export default function AccountPage() {
       <section className="ledger"><h2>История заказов</h2>
       {!member ? <p>Войдите перед оформлением, чтобы следить за статусом заказа.</p> : historyError ? <p>{historyError} <button onClick={loadOrders}>Повторить</button></p> : orders === null ? <p>Получаем заказы…</p> : orders.length === 0 ? <p>Здесь появится ваш первый заказ. <a href="/#catalog">Выбрать часы →</a></p> :
         orders.map(order => <article className="receipt" key={order.id}><div><strong>Заказ №{order.id}</strong><span>{statuses[order.status] || order.status}</span></div>
-          <small>{new Date(order.created_at).toLocaleDateString("ru-RU")}</small>{order.items.map(item => <p key={item.product_name}>{item.product_name} × {item.quantity} · {money(item.unit_price)}</p>)}
-          {order.address && <p>{order.address}</p>}<b>{money(order.total)}</b></article>)}</section></div>}
+          <small>{new Date(order.created_at).toLocaleDateString("ru-RU")} · Оплата: {paymentStatuses[order.payment_status] || order.payment_status}</small>{order.items.map(item => <p key={`${order.id}-${item.product_id}`}>{item.product_name} × {item.quantity} · {money(item.unit_price)}</p>)}
+          {order.shipping_name && <p>Доставка: {order.shipping_name} · {money(order.shipping_cost)}</p>}{order.address && <p>{order.address}</p>}{order.tracking_number && <p>Трек-номер: {order.tracking_number}</p>}<b>{money(order.total)}</b>{order.status === "completed" && order.items.map(item => <ReviewForm key={`${order.id}-${item.product_id}`} order={order} productId={item.product_id} productName={item.product_name}/>)}</article>)}</section></div>}
   </main>;
 }
