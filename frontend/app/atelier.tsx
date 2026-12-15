@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const dials = [
   { name: "Перламутр", id: "pearl" },
@@ -85,11 +85,41 @@ const frameRate = 24;
 const lastFrame = 120;
 
 function Disassembly() {
+  const instrument = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const requestedFrame = useRef(0);
   const [frame, setFrame] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [sourceReady, setSourceReady] = useState(false);
   const percent = Math.round(frame / lastFrame * 100);
+
+  useEffect(() => {
+    const element = instrument.current;
+    if (!element) return;
+    const desktop = window.matchMedia("(min-width: 801px)");
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    const limitedHardware = (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4)
+      || (memory !== undefined && memory <= 4);
+    if (!desktop.matches || motion.matches || connection?.saveData || limitedHardware) return;
+    if (!("IntersectionObserver" in window)) {
+      setSourceReady(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setSourceReady(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "160px 0px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (sourceReady) video.current?.load();
+  }, [sourceReady]);
 
   function showRequestedFrame() {
     const clip = video.current;
@@ -102,16 +132,19 @@ function Disassembly() {
   function scrub(value: number) {
     requestedFrame.current = value;
     setFrame(value);
+    if (!sourceReady) setSourceReady(true);
     showRequestedFrame();
   }
 
-  return <div className="instrument">
+  return <div className="instrument" ref={instrument}>
     <video ref={video} className="assembly-film" width="1280" height="720"
-      poster="/assets/atelier-assembled.webp" preload="metadata" muted playsInline
+      poster="/assets/atelier-assembled.webp" preload={sourceReady ? "metadata" : "none"} muted playsInline
       disablePictureInPicture aria-label="Покадровая разборка часов"
-      onLoadedData={showRequestedFrame} onSeeked={showRequestedFrame} onError={() => setFailed(true)}>
-      <source src="/assets/atelier-disassembly.webm" type="video/webm; codecs=vp9" />
-      <source src="/assets/atelier-disassembly.mp4" type="video/mp4" onError={() => setFailed(true)} />
+      onLoadedMetadata={showRequestedFrame} onSeeked={showRequestedFrame} onError={() => setFailed(true)}>
+      {sourceReady && <>
+        <source src="/assets/atelier-disassembly.mp4" type="video/mp4" />
+        <source src="/assets/atelier-disassembly.webm" type="video/webm; codecs=vp9" />
+      </>}
     </video>
     <div className="assembly-control">
       <div className="assembly-heading"><label htmlFor="assembly">Разборка часов</label><span aria-hidden="true">{percent}%</span></div>

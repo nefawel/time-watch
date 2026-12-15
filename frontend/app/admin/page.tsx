@@ -327,9 +327,9 @@ export default function Admin() {
 
   if (!admin) {
     return <main className="admin-page">
-      <header className="admin-header"><a className="logo" href="/"><span className="logo-mark"><img src="/assets/timewatch-logo.png" alt="" /></span>TIME WATCH</a><a href="/">← На сайт</a></header>
+      <header className="admin-header"><a className="logo" href="/"><span className="logo-mark"><img src="/brand/time-watch-monogram.png" alt="" /></span>TIME WATCH</a><a href="/">← На сайт</a></header>
       <form className="admin-login" onSubmit={login}>
-        <div className="admin-login-mark">TW</div>
+        <img className="admin-login-mark" src="/brand/time-watch-monogram.png" alt="Логотип Time Watch" />
         <p className="eyebrow dark">ЗАЩИЩЁННЫЙ ДОСТУП</p>
         <h1>Войти в админку</h1>
         <label>Электронная почта<input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
@@ -357,7 +357,7 @@ export default function Admin() {
   });
 
   return <main className="admin-page">
-    <header className="admin-header"><a className="logo" href="/"><span className="logo-mark"><img src="/assets/timewatch-logo.png" alt="" /></span>TIME WATCH</a><div className="admin-header-meta"><span>{admin.name} · {admin.role}</span></div></header>
+    <header className="admin-header"><a className="logo" href="/"><span className="logo-mark"><img src="/brand/time-watch-monogram.png" alt="" /></span>TIME WATCH</a><div className="admin-header-meta"><span>{admin.name} · {admin.role}</span></div></header>
     <div className="admin-shell admin-wrap">
       <div className="admin-intro"><p className="eyebrow dark">УПРАВЛЕНИЕ МАГАЗИНОМ</p><h1>Админка</h1></div>
       {message && <p className={`admin-message ${message.error ? "error" : "success"}`} role={message.error ? "alert" : "status"}>{message.text}<button type="button" aria-label="Закрыть уведомление" onClick={() => setMessage(null)}>×</button></p>}

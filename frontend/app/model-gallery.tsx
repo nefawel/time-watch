@@ -22,7 +22,7 @@ export default function ModelGallery({ products, favoriteIds, onFavorite }: {
           const startingPrice = lineProducts.length ? Math.min(...lineProducts.map(product => product.price)) : null;
           return <article className={`model-tile model-tile-${index + 1}`} key={model.slug} data-reveal="true">
             <Link className="model-tile-image" href={`/collections/${model.slug}`} aria-label={`Открыть коллекцию ${model.name}`}>
-              <img src={model.image} alt={`Модели коллекции ${model.name}`} loading="lazy" />
+            <img src={model.image} alt={`Модели коллекции ${model.name}`} loading="lazy" decoding="async" />
             </Link>
             <div className="model-tile-copy">
               <div className="model-tile-titles"><b>{model.name}</b><small>{model.label}</small></div>

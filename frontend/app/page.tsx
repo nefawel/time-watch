@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CatalogBackground, Product, mechanismName, money, request } from "./lib";
 import Atelier from "./atelier";
 import DatejustFilm from "./datejust-film";
@@ -16,7 +16,7 @@ function FeatureIcon({ type }: { type: "mechanism" | "material" | "crystal" }) {
   return <svg className="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.2 3.4.6-1.4h4.4l.6 1.4 1.8.8 1.4-.6 3.1 3.1-.6 1.4.8 1.8 1.4.6v4.4l-1.4.6-.8 1.8.6 1.4-3.1 3.1-1.4-.6-1.8.8-.6 1.4H9.8l-.6-1.4-1.8-.8-1.4.6-3.1-3.1.6-1.4-.8-1.8-1.4-.6V9.5l1.4-.6.8-1.8-.6-1.4 3.1-3.1 1.4.6 1.8-.8Z"/><circle cx="12" cy="12" r="3.2"/></svg>;
 }
 
-function ProductCard({ product, onAdd, isFavorite, onFavorite, isCompared, onCompare }: {
+const ProductCard = memo(function ProductCard({ product, onAdd, isFavorite, onFavorite, isCompared, onCompare }: {
   product: Product;
   onAdd: (p: Product) => void;
   isFavorite: boolean;
@@ -48,8 +48,8 @@ function ProductCard({ product, onAdd, isFavorite, onFavorite, isCompared, onCom
     ...(product.case_material ? [{ type: "material" as const, label: product.case_material }] : []),
     ...(product.crystal ? [{ type: "crystal" as const, label: product.crystal }] : []),
   ] : [];
-  return <article className="product" data-reveal="true"><div className="product-media"><a href={`/products/${product.id}`} className="product-image product-link" onMouseEnter={event => { lastPointerX.current = event.clientX; }} onMouseMove={moveGallery} onMouseLeave={() => { setActiveImage(0); lastPointerX.current = null; lastImageChangeAt.current = 0; }} aria-label={`${product.brand} ${product.name}, фото ${activeImage + 1} из ${gallery.length}`}><img className="product-image-main" src={gallery[activeImage]} alt={`${product.brand} ${product.name}`} loading="lazy"/><span className="product-badges">{product.is_demo && <span className="demo-badge">ДЕМО · ЛОКАЛЬНО</span>}{!available && <span className="tag">НЕТ В НАЛИЧИИ</span>}</span></a><button type="button" className={`card-favorite ${isFavorite ? "active" : ""}`} aria-label={isFavorite ? `Удалить ${product.name} из избранного` : `Добавить ${product.name} в избранное`} aria-pressed={isFavorite} onClick={() => onFavorite(product)}>{isFavorite ? "♥" : "♡"}</button></div><div className="product-info"><div><p className="product-brand">{product.brand}</p><h3><a href={`/products/${product.id}`}>{product.name}</a></h3>{product.is_demo && <p className="demo-copy">Вымышленные данные для локального макета</p>}<div className="product-features">{features.map((feature) => <span key={feature.type}><FeatureIcon type={feature.type} />{feature.label}</span>)}</div></div><strong>{money(product.price)}</strong></div><div className="product-actions"><button className="add" disabled={!available} onClick={() => onAdd(product)}>{available ? "Добавить в корзину" : "Нет в наличии"}<span>→</span></button><button type="button" className={`compare-button ${isCompared ? "active" : ""}`} aria-pressed={isCompared} onClick={() => onCompare(product)}>{isCompared ? "Убрать из сравнения" : "Сравнить модель"}</button></div></article>;
-}
+  return <article className="product" data-reveal="true"><div className="product-media"><a href={`/products/${product.id}`} className="product-image product-link" onMouseEnter={event => { lastPointerX.current = event.clientX; }} onMouseMove={moveGallery} onMouseLeave={() => { setActiveImage(0); lastPointerX.current = null; lastImageChangeAt.current = 0; }} aria-label={`${product.brand} ${product.name}, фото ${activeImage + 1} из ${gallery.length}`}><img className="product-image-main" src={gallery[activeImage]} alt={`${product.brand} ${product.name}`} loading="lazy" decoding="async"/><span className="product-badges">{product.is_demo && <span className="demo-badge">ДЕМО · ЛОКАЛЬНО</span>}{!available && <span className="tag">НЕТ В НАЛИЧИИ</span>}</span></a><button type="button" className={`card-favorite ${isFavorite ? "active" : ""}`} aria-label={isFavorite ? `Удалить ${product.name} из избранного` : `Добавить ${product.name} в избранное`} aria-pressed={isFavorite} onClick={() => onFavorite(product)}>{isFavorite ? "♥" : "♡"}</button></div><div className="product-info"><div><p className="product-brand">{product.brand}</p><h3><a href={`/products/${product.id}`}>{product.name}</a></h3>{product.is_demo && <p className="demo-copy">Вымышленные данные для локального макета</p>}<div className="product-features">{features.map((feature) => <span key={feature.type}><FeatureIcon type={feature.type} />{feature.label}</span>)}</div></div><strong>{money(product.price)}</strong></div><div className="product-actions"><button className="add" disabled={!available} onClick={() => onAdd(product)}>{available ? "Добавить в корзину" : "Нет в наличии"}<span>→</span></button><button type="button" className={`compare-button ${isCompared ? "active" : ""}`} aria-pressed={isCompared} onClick={() => onCompare(product)}>{isCompared ? "Убрать из сравнения" : "Сравнить модель"}</button></div></article>;
+});
 
 export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -70,6 +70,8 @@ export default function Home() {
   const [sort, setSort] = useState("featured");
   const [view, setView] = useState<"wide" | "compact">("wide");
   const { cart, ready: cartReady, update: updateCart } = useCart();
+  const cartSnapshot = useRef(cart);
+  cartSnapshot.current = cart;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -150,8 +152,15 @@ export default function Home() {
     }).catch(() => { setAllProducts([]); setRecentProducts([]); });
     const search = new URLSearchParams(window.location.search);
     if (search.get("favorites") === "1") setFavoritesOpen(true);
+    if (search.get("search") === "1") setFiltersOpen(true);
     if (search.get("cart") === "1") window.location.replace("/cart");
+    const openSearch = () => setFiltersOpen(true);
+    window.addEventListener("timewatch:open-search", openSearch);
+    return () => window.removeEventListener("timewatch:open-search", openSearch);
   }, []);
+  useEffect(() => {
+    if (filtersOpen) document.getElementById("catalog-search")?.focus({ preventScroll: true });
+  }, [filtersOpen]);
   useEffect(() => {
     if (!favoritesOpen && !compareOpen) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -178,22 +187,22 @@ export default function Home() {
     };
   }, [favoritesOpen, compareOpen]);
   const featured = products.find(p=>p.featured) || products[0];
-  function add(product: Product) {
+  const add = useCallback((product: Product) => {
     if (!cartReady) return;
     const available = product.available_stock ?? product.stock;
-    if ((cart[product.id] || 0) >= Math.min(20, available)) { setMessage("Достигнуто доступное количество."); return; }
+    if ((cartSnapshot.current[product.id] || 0) >= Math.min(20, available)) { setMessage("Достигнуто доступное количество."); return; }
     updateCart(current=>({...current, [product.id]:Math.min((current[product.id] || 0)+1,available,20)}));
     setMessage("«" + product.name + "» добавлены в корзину.");
-  }
-  function toggleFavorite(product: Product) {
+  }, [cartReady, updateCart]);
+  const toggleFavorite = useCallback((product: Product) => {
     setFavoriteIds(current => {
       const next = current.includes(product.id) ? current.filter(id => id !== product.id) : [...current, product.id];
       localStorage.setItem("timewatch-favorites", JSON.stringify(next));
       window.dispatchEvent(new Event("timewatch:favorites"));
       return next;
     });
-  }
-  function toggleCompare(product: Product) {
+  }, []);
+  const toggleCompare = useCallback((product: Product) => {
     setCompareProducts(current => {
       if (current.some(item => item.id === product.id)) return current.filter(item => item.id !== product.id);
       if (current.length >= 3) {
@@ -202,7 +211,7 @@ export default function Home() {
       }
       return [...current, product];
     });
-  }
+  }, []);
   async function loadMore() {
     if (loadingMore || products.length >= totalProducts) return;
     setLoadingMore(true);
@@ -235,7 +244,16 @@ export default function Home() {
   if (gender !== "all") activeFilters.push({ key: "gender", label: gender, clear: () => setGender("all") });
   if (country !== "all") activeFilters.push({ key: "country", label: country, clear: () => setCountry("all") });
   const favoriteProducts = allProducts.filter(product => favoriteIds.includes(product.id));
-  const productSuggestions = query.trim().length >= 2 ? allProducts.filter(item => `${item.brand} ${item.name}`.toLocaleLowerCase("ru").includes(query.trim().toLocaleLowerCase("ru"))).slice(0, 8) : [];
+  const productSearchIndex = useMemo(
+    () => allProducts.map(item => ({ item, name: `${item.brand} ${item.name}`.toLocaleLowerCase("ru") })),
+    [allProducts],
+  );
+  const productSuggestions = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase("ru");
+    return normalizedQuery.length >= 2
+      ? productSearchIndex.filter(({ name }) => name.includes(normalizedQuery)).slice(0, 8).map(({ item }) => item)
+      : [];
+  }, [query, productSearchIndex]);
   const compareRows: { label: string; value: (product: Product) => string }[] = [
     { label: "Цена", value: product => money(product.price) },
     { label: "Механизм", value: product => product.specs_verified && product.mechanism ? mechanismName[product.mechanism] : "Не указан" },
@@ -244,19 +262,23 @@ export default function Home() {
     { label: "Циферблат", value: product => product.specs_verified ? product.dial_color || "Не указан" : "Не проверено" },
     { label: "В наличии", value: product => (product.available_stock ?? product.stock) > 0 ? "Да" : "Нет" },
   ];
-  return <main id="top"><Hero background={catalogBackground} poster={catalogBackground.url === "/assets/imperial-tourbillon.webm" ? "/assets/imperial-tourbillon-poster.webp" : featured?.image || "/assets/model-oak-green.png"}/>
+  return <main id="top"><Hero background={catalogBackground} poster={catalogBackground.url === "/assets/imperial-tourbillon.webm" ? "/assets/imperial-tourbillon-poster.webp" : featured?.image || "/assets/model-oak-green.webp"}/>
     <ModelGallery products={allProducts} favoriteIds={favoriteIds} onFavorite={toggleFavorite} />
+    <section className="brand-story-band" id="about" aria-labelledby="brand-story-title" data-reveal="true"><div className="salon brand-story">
+      <div className="brand-story-copy"><p className="overline">Time Watch / о бренде</p><h2 id="brand-story-title">Искусство часового дела</h2><p>Часы раскрываются в деталях: в пропорциях корпуса, фактуре циферблата и точности механизма. Time Watch помогает рассмотреть характер каждой модели и выбрать свой стиль.</p><a href="#atelier">Заглянуть в мастерскую <span aria-hidden="true">↗</span></a></div>
+      <figure className="brand-story-media"><img src="/assets/datejust-studio-poster.webp" alt="Крупный план часов из фотоматериалов проекта" loading="lazy" decoding="async"/><figcaption><span>TIME WATCH</span><span>Внимание к деталям</span></figcaption></figure>
+    </div></section>
     <section className="shop-collection-band" id="catalog" data-reveal="true"><div className="salon shop-collection">
       <p className="overline">Time Watch / Коллекция</p><div className="collection-title"><h2>Каталог часов</h2><a href="#atelier">В мастерскую ↓</a></div>
       <div className="shop-tools"><button onClick={()=>setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}>Фильтры {filtersOpen ? "−" : "+"}</button>
         <label>Порядок <select value={sort} onChange={e=>setSort(e.target.value)}><option value="featured">Рекомендуемые</option><option value="price-low">Сначала дешевле</option><option value="price-high">Сначала дороже</option><option value="name">По названию</option></select></label>
         <button className="favorite-count" onClick={() => setFavoritesOpen(true)}>Избранное <span>{favoriteIds.length}</span></button>
         <button onClick={()=>setView(view==="wide" ? "compact" : "wide")} aria-pressed={view==="compact"}>Компактный вид</button></div>
-      {filtersOpen && <div className="shop-filters"><label>Поиск<input value={query} onChange={e => setQuery(e.target.value)} placeholder="Бренд или модель" list="catalog-product-suggestions" autoComplete="off"/><datalist id="catalog-product-suggestions">{productSuggestions.map(item => <option key={item.id} value={item.name} label={`${item.brand} · ${item.name}`} />)}</datalist></label><label>Категория<select value={category} onChange={e => setCategory(e.target.value)}>{Array.from(new Set([...categories, ...facets.categories])).map(x => <option key={x}>{x}</option>)}</select></label><label>Бренд<select value={brand} onChange={e => setBrand(e.target.value)}><option value="all">Все бренды</option>{facets.brands.map(x => <option key={x}>{x}</option>)}</select></label><label>Цена<select value={maxPrice} onChange={e => setMaxPrice(e.target.value)}><option value="all">Любая цена</option><option value="50000">До 50 000 ₽</option><option value="100000">До 100 000 ₽</option><option value="100000+">От 100 000 ₽</option></select></label><label>Механизм<select value={mechanism} onChange={e => setMechanism(e.target.value)}><option value="all">Любой</option><option value="automatic">Автоматика</option><option value="mechanical">Механика</option><option value="quartz">Кварц</option></select></label><label>Диаметр корпуса<select value={diameter} onChange={e => setDiameter(e.target.value)}><option value="all">Любой размер</option><option value="small">До 38 мм</option><option value="medium">38–40 мм</option><option value="large">От 41 мм</option></select></label><label>Материал корпуса<select value={caseMaterial} onChange={e => setCaseMaterial(e.target.value)}><option value="all">Любой материал</option>{facets.case_materials.map(x => <option key={x}>{x}</option>)}</select></label><label>Цвет циферблата<select value={dialColor} onChange={e => setDialColor(e.target.value)}><option value="all">Любой цвет</option>{facets.dial_colors.map(x => <option key={x}>{x}</option>)}</select></label><label>Наличие<select value={availability} onChange={e => setAvailability(e.target.value)}><option value="all">Любое</option><option value="true">В наличии</option><option value="false">Нет в наличии</option></select></label><label>Для кого<select value={gender} onChange={e => setGender(e.target.value)}><option value="all">Мужские и женские</option><option>Мужские</option><option>Женские</option><option>Унисекс</option></select></label><label>Страна<select value={country} onChange={e => setCountry(e.target.value)}><option value="all">Любая страна</option>{facets.countries.map(x => <option key={x}>{x}</option>)}</select></label><button className="under" onClick={resetFilters}>Сбросить фильтры</button></div>}
+      {filtersOpen && <div className="shop-filters"><label>Поиск<input id="catalog-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Бренд или модель" list="catalog-product-suggestions" autoComplete="off"/><datalist id="catalog-product-suggestions">{productSuggestions.map(item => <option key={item.id} value={item.name} label={`${item.brand} · ${item.name}`} />)}</datalist></label><label>Категория<select value={category} onChange={e => setCategory(e.target.value)}>{Array.from(new Set([...categories, ...facets.categories])).map(x => <option key={x}>{x}</option>)}</select></label><label>Бренд<select value={brand} onChange={e => setBrand(e.target.value)}><option value="all">Все бренды</option>{facets.brands.map(x => <option key={x}>{x}</option>)}</select></label><label>Цена<select value={maxPrice} onChange={e => setMaxPrice(e.target.value)}><option value="all">Любая цена</option><option value="50000">До 50 000 ₽</option><option value="100000">До 100 000 ₽</option><option value="100000+">От 100 000 ₽</option></select></label><label>Механизм<select value={mechanism} onChange={e => setMechanism(e.target.value)}><option value="all">Любой</option><option value="automatic">Автоматика</option><option value="mechanical">Механика</option><option value="quartz">Кварц</option></select></label><label>Диаметр корпуса<select value={diameter} onChange={e => setDiameter(e.target.value)}><option value="all">Любой размер</option><option value="small">До 38 мм</option><option value="medium">38–40 мм</option><option value="large">От 41 мм</option></select></label><label>Материал корпуса<select value={caseMaterial} onChange={e => setCaseMaterial(e.target.value)}><option value="all">Любой материал</option>{facets.case_materials.map(x => <option key={x}>{x}</option>)}</select></label><label>Цвет циферблата<select value={dialColor} onChange={e => setDialColor(e.target.value)}><option value="all">Любой цвет</option>{facets.dial_colors.map(x => <option key={x}>{x}</option>)}</select></label><label>Наличие<select value={availability} onChange={e => setAvailability(e.target.value)}><option value="all">Любое</option><option value="true">В наличии</option><option value="false">Нет в наличии</option></select></label><label>Для кого<select value={gender} onChange={e => setGender(e.target.value)}><option value="all">Мужские и женские</option><option>Мужские</option><option>Женские</option><option>Унисекс</option></select></label><label>Страна<select value={country} onChange={e => setCountry(e.target.value)}><option value="all">Любая страна</option>{facets.countries.map(x => <option key={x}>{x}</option>)}</select></label><button className="under" onClick={resetFilters}>Сбросить фильтры</button></div>}
       {activeFilters.length > 0 && <div className="active-filters" aria-label="Выбранные фильтры"><span>Выбрано</span>{activeFilters.map(filter => <button type="button" key={filter.key} onClick={filter.clear} aria-label={`Убрать фильтр «${filter.label}»`}>{filter.label}<b aria-hidden="true">×</b></button>)}<button type="button" className="clear-filters" onClick={resetFilters}>Сбросить всё</button></div>}
       {loading ? <p>Загружаем каталог…</p> : error ? <p role="alert">{error} <button onClick={() => setReload(value => value + 1)}>Повторить</button></p> :
       products.length ? <><p className="catalog-count">Показано {products.length} из {totalProducts} моделей</p>{products.some(product => product.is_demo) && <p className="demo-catalog-note">Локальный просмотр · модели, цены и характеристики ниже созданы для макета и не предназначены для продажи.</p>}<div className={products.length === 1 ? "catalog-pair" : ""}><div className={"shop-cards " + view}>{products.map(product=><ProductCard key={product.id} product={product} onAdd={add} isFavorite={favoriteIds.includes(product.id)} onFavorite={toggleFavorite} isCompared={compareProducts.some(item=>item.id===product.id)} onCompare={toggleCompare}/>)}</div>{products.length === 1 && products[0].gallery?.length > 1 && <a className="catalog-detail-photo" href={"/products/"+products[0].id+"/specs"}><img src={products[0].gallery.find(url=>url!==products[0].image) || products[0].image} alt={"Деталь модели "+products[0].name}/><span>Характеристики модели ↗</span></a>}</div>{products.length < totalProducts && <button className="under load-more" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? "Загружаем…" : "Показать ещё"}</button>}</> :
-      isFiltered ? <div className="catalog-empty-search"><p>По выбранным условиям модели не найдены.</p><button className="under" onClick={resetFilters}>Сбросить фильтры</button></div> : <div className="catalog-empty"><img src="/assets/model-oak-green.png" alt="" loading="lazy"/><div><p className="overline">Каталог Time Watch</p><h2>Каталог готовится к наполнению</h2><p>Опубликованных моделей пока нет. Пока можно посмотреть существующие коллекции и интерактивную мастерскую.</p><div><a href="#models">Перейти к коллекциям <span>↗</span></a><a href="#atelier">Открыть мастерскую <span>↗</span></a></div></div></div>}
+      isFiltered ? <div className="catalog-empty-search"><p>По выбранным условиям модели не найдены.</p><button className="under" onClick={resetFilters}>Сбросить фильтры</button></div> : <div className="catalog-empty"><img src="/assets/model-oak-green.webp" alt="" loading="lazy" decoding="async"/><div><p className="overline">Каталог Time Watch</p><h2>Каталог готовится к наполнению</h2><p>Опубликованных моделей пока нет. Пока можно посмотреть существующие коллекции и интерактивную мастерскую.</p><div><a href="#models">Перейти к коллекциям <span>↗</span></a><a href="#atelier">Открыть мастерскую <span>↗</span></a></div></div></div>}
     </div></section>{recentProducts.length > 0 && <section className="recently-viewed-band" data-reveal="true"><div className="salon recently-viewed"><div className="collection-title"><div><p className="overline">Вы возвращались к этим моделям</p><h2>Недавно просмотренные</h2></div><a href="#catalog">В каталог ↓</a></div><div className="shop-cards compact">{recentProducts.map(product=><ProductCard key={product.id} product={product} onAdd={add} isFavorite={favoriteIds.includes(product.id)} onFavorite={toggleFavorite} isCompared={compareProducts.some(item=>item.id===product.id)} onCompare={toggleCompare}/>)}</div></div></section>}<Atelier/>
     <DatejustFilm />
     {message && <div className="shop-toast" role="status">{message} <a href="/cart">В корзину →</a><button onClick={()=>setMessage("")} aria-label="Закрыть уведомление">×</button></div>}
