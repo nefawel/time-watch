@@ -81,7 +81,7 @@ export default function Hero({ background, poster }: { background: CatalogBackgr
       <p className="film-eyebrow">Time Watch / часовой магазин</p>
       <h1>Часы для вашего времени</h1>
       <p>Искусство точности. Стиль вне времени.</p>
-      <div className="film-actions"><a href="#catalog">Перейти в каталог <span>↗</span></a><a href="#models">Наши коллекции <span>↓</span></a></div>
+      <div className="film-actions"><a href="#catalog">Перейти в каталог <span aria-hidden="true">↗</span></a><a href="#models">Наши коллекции <span aria-hidden="true">↓</span></a></div>
     </div>
     <a className="film-index" href="#models" aria-label="Перейти к коллекциям">Коллекции <span>↓</span></a>
   </section>;

@@ -32,7 +32,6 @@ export default function ModelGallery({ products, favoriteIds, onFavorite }: {
               <Link href={`/collections/${model.slug}`}>Смотреть коллекцию <span aria-hidden="true">↗</span></Link>
               {representative && <button type="button" className={`model-tile-favorite ${favoriteIds.includes(representative.id) ? "active" : ""}`} aria-pressed={favoriteIds.includes(representative.id)} aria-label={favoriteIds.includes(representative.id) ? `Удалить ${representative.name} из избранного` : `Добавить ${representative.name} в избранное`} onClick={() => onFavorite(representative)}>♡</button>}
             </div>
-            {representative?.is_demo && <span className="model-tile-demo">Демо · локально</span>}
           </article>;
         })}
       </div>

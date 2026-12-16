@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
-import { CatalogBackground, Order, Product, mechanismName, money, request } from "../lib";
+import { CatalogBackground, Order, Product, isVideoMediaUrl, mechanismName, money, request } from "../lib";
+import { ProductMedia } from "../product-media";
 
 type AdminUser = { id: number; email: string; name: string; role: "owner" | "catalog" | "orders"; active?: boolean };
 type Asset = { name: string; url: string; size: number; kind: "image" | "video" };
@@ -11,6 +12,7 @@ type Review = { id: number; product_id: number; customer_id: number; order_id: n
 type IntegrationEvent = { id: number; provider: string; event_type: string; error_code: string; order_id: number | null; created_at: string };
 type ProductForm = Omit<Product, "id" | "reserved_stock" | "available_stock" | "price" | "stock" | "is_demo"> & { price: number | null; stock: number | null };
 type Notice = { text: string; error?: boolean };
+type AdminLoadTask = { label: string; path: string; load: () => Promise<void> };
 
 const emptyProduct: ProductForm = {
   name: "", brand: "", description: "", price: null, stock: null, specs_verified: false, mechanism: null,
@@ -50,6 +52,7 @@ export default function Admin() {
   const [password, setPassword] = useState("");
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [refreshErrors, setRefreshErrors] = useState<string[]>([]);
   const [tab, setTab] = useState<"products" | "orders" | "settings" | "reviews" | "users">("products");
   const [orderQuery, setOrderQuery] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState("all");
@@ -71,38 +74,53 @@ export default function Admin() {
 
   async function refresh(user = admin) {
     if (!user) return;
-    const tasks: Promise<unknown>[] = [];
+    const tasks: AdminLoadTask[] = [];
     if (user.role === "owner" || user.role === "catalog") {
       tasks.push(
-        request<Product[]>("/api/admin/products").then(setProducts),
-        request<Asset[]>("/api/admin/assets").then(setAssets),
-        request<CatalogBackground>("/api/admin/catalog-background").then(setCatalogBackground),
-        request<ShippingMethod[]>("/api/admin/shipping-methods").then(setShippingMethods),
-        request<PaymentMethod[]>("/api/admin/payment-methods").then(setPaymentMethods),
-        request<Review[]>("/api/admin/reviews").then(setReviews),
+        { label: "Товары", path: "/api/admin/products", load: async () => setProducts(await request<Product[]>("/api/admin/products")) },
+        { label: "Медиафайлы", path: "/api/admin/assets", load: async () => setAssets(await request<Asset[]>("/api/admin/assets")) },
+        { label: "Фон витрины", path: "/api/admin/catalog-background", load: async () => setCatalogBackground(await request<CatalogBackground>("/api/admin/catalog-background")) },
+        { label: "Доставка", path: "/api/admin/shipping-methods", load: async () => setShippingMethods(await request<ShippingMethod[]>("/api/admin/shipping-methods")) },
+        { label: "Оплата", path: "/api/admin/payment-methods", load: async () => setPaymentMethods(await request<PaymentMethod[]>("/api/admin/payment-methods")) },
+        { label: "Отзывы", path: "/api/admin/reviews", load: async () => setReviews(await request<Review[]>("/api/admin/reviews")) },
       );
     }
     if (user.role === "owner" || user.role === "orders") {
       tasks.push(
-        request<Order[]>("/api/admin/orders").then(setOrders),
-        request<IntegrationEvent[]>("/api/admin/integration-events").then(setIntegrationEvents),
+        { label: "Заказы", path: "/api/admin/orders", load: async () => setOrders(await request<Order[]>("/api/admin/orders")) },
+        { label: "Интеграции", path: "/api/admin/integration-events", load: async () => setIntegrationEvents(await request<IntegrationEvent[]>("/api/admin/integration-events")) },
       );
     }
     if (user.role === "owner") {
-      tasks.push(request<AdminUser[]>("/api/admin/users").then(setStaff));
+      tasks.push({ label: "Сотрудники", path: "/api/admin/users", load: async () => setStaff(await request<AdminUser[]>("/api/admin/users")) });
     }
-    await Promise.all(tasks);
+    const results = await Promise.all(tasks.map(async (task) => {
+      try {
+        await task.load();
+        return null;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "Неизвестная ошибка";
+        return `${task.label} (${task.path}): ${detail}`;
+      }
+    }));
+    setRefreshErrors(results.filter((error): error is string => error !== null));
   }
 
   useEffect(() => {
     let mounted = true;
     request<AdminUser>("/api/admin/auth/me")
-      .then(async (user) => {
+      .then((user) => {
         if (!mounted) return;
         setAdmin(user);
-        await refresh(user);
+        setChecking(false);
+        void refresh(user);
       })
-      .catch(() => undefined)
+      .catch((error) => {
+        if (!mounted) return;
+        if (error instanceof Error && error.message === "Требуется вход администратора") return;
+        const detail = error instanceof Error ? error.message : "Неизвестная ошибка";
+        setRefreshErrors([`Проверка входа (/api/admin/auth/me): ${detail}`]);
+      })
       .finally(() => { if (mounted) setChecking(false); });
     return () => { mounted = false; };
   }, []);
@@ -133,20 +151,25 @@ export default function Admin() {
     setOrders([]);
     setAssets([]);
     setMessage(null);
+    setRefreshErrors([]);
   }
 
   async function uploadMedia(event: ChangeEvent<HTMLInputElement>, kind: "image" | "video") {
-    const files = Array.from(event.target.files || []);
+    const input = event.currentTarget;
+    const files = Array.from(input.files || []);
     if (!files.length) return;
     setBusy(true);
     try {
-      const uploaded: Asset[] = [];
-      for (const file of files) {
+      const results = await Promise.allSettled(files.map(async (file) => {
         const data = new FormData();
         data.append("file", file);
-        uploaded.push(await request<Asset>("/api/admin/assets", { method: "POST", body: data }));
-      }
-      setAssets((current) => [...current, ...uploaded].sort((left, right) => left.name.localeCompare(right.name)));
+        return request<Asset>("/api/admin/assets", { method: "POST", body: data });
+      }));
+      const uploaded = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+      const failures = results.flatMap((result, index) => result.status === "rejected"
+        ? [`${files[index].name}: ${result.reason instanceof Error ? result.reason.message : "Неизвестная ошибка"}`]
+        : []);
+      if (uploaded.length) setAssets((current) => [...current, ...uploaded].sort((left, right) => left.name.localeCompare(right.name)));
       const media = uploaded.filter((asset) => asset.kind === kind);
       if (kind === "image") {
         const added = media.map((asset) => asset.url);
@@ -155,13 +178,18 @@ export default function Admin() {
           return { ...current, gallery, image: current.gallery.length === 1 && current.image === "/assets/watch-01.jpg" && added.length ? added[0] : current.image };
         });
       } else if (media[0]) {
-        setForm((current) => ({ ...current, video: media[0].url }));
+        setForm((current) => ({ ...current, video: media[0].url, image: current.image === current.video ? media[0].url : current.image }));
       }
-      setMessage({ text: kind === "image" ? "Фото загружены." : "Видео загружено." });
+      if (failures.length) {
+        const uploadedText = uploaded.length ? `Успешно загружено ${uploaded.length} из ${files.length}. ` : "Файлы не загрузились. ";
+        setMessage({ text: `${uploadedText}Ошибки: ${failures.join(" · ")}`, error: true });
+      } else {
+        setMessage({ text: kind === "image" ? "Фото загружены." : "Видео загружено." });
+      }
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : "Ошибка загрузки медиа", error: true });
     } finally {
-      event.target.value = "";
+      input.value = "";
       setBusy(false);
     }
   }
@@ -211,7 +239,7 @@ export default function Admin() {
   function editProduct(product: Product) {
     const { id, reserved_stock, available_stock, ...values } = product;
     setEditing(id);
-    setForm({ ...emptyProduct, ...values, gallery: values.gallery?.length ? values.gallery : (values.image ? [values.image] : []), video: values.video || null });
+    setForm({ ...emptyProduct, ...values, gallery: values.gallery?.length ? values.gallery.filter((image) => !isVideoMediaUrl(image)) : (values.image && !isVideoMediaUrl(values.image) ? [values.image] : []), video: values.video || null });
     setTab("products");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -332,6 +360,7 @@ export default function Admin() {
         <img className="admin-login-mark" src="/brand/time-watch-monogram.png" alt="Логотип Time Watch" />
         <p className="eyebrow dark">ЗАЩИЩЁННЫЙ ДОСТУП</p>
         <h1>Войти в админку</h1>
+        {refreshErrors.length > 0 && <p className="admin-message error" role="alert">{refreshErrors.join(" · ")}</p>}
         <label>Электронная почта<input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
         <label>Пароль<input type="password" autoComplete="current-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
         {message && <p className={message.error ? "error" : "success"} role={message.error ? "alert" : "status"}>{message.text}</p>}
@@ -360,6 +389,7 @@ export default function Admin() {
     <header className="admin-header"><a className="logo" href="/"><span className="logo-mark"><img src="/brand/time-watch-monogram.png" alt="" /></span>TIME WATCH</a><div className="admin-header-meta"><span>{admin.name} · {admin.role}</span></div></header>
     <div className="admin-shell admin-wrap">
       <div className="admin-intro"><p className="eyebrow dark">УПРАВЛЕНИЕ МАГАЗИНОМ</p><h1>Админка</h1></div>
+      {refreshErrors.length > 0 && <p className="admin-message error" role="alert">Не удалось загрузить данные: {refreshErrors.join(" · ")}<button type="button" aria-label="Закрыть ошибки загрузки" onClick={() => setRefreshErrors([])}>×</button></p>}
       {message && <p className={`admin-message ${message.error ? "error" : "success"}`} role={message.error ? "alert" : "status"}>{message.text}<button type="button" aria-label="Закрыть уведомление" onClick={() => setMessage(null)}>×</button></p>}
       <div className="admin-toolbar"><div className="admin-tabs">
         {visibleTabs.map((name) => <button type="button" key={name} className={tab === name ? "selected" : ""} onClick={() => setTab(name)}>
@@ -373,18 +403,18 @@ export default function Admin() {
           <label className="admin-upload-button">{catalogBackground.url ? "Заменить фон" : "Добавить фон"}<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" onChange={uploadCatalogBackground} /></label>
         </div></section>
         <div className="admin-layout"><section className="admin-list"><div className="admin-section-title"><div><p className="eyebrow dark">КАТАЛОГ</p><h2>Товары</h2></div><button type="button" className="admin-new" onClick={() => { setForm({ ...emptyProduct }); setEditing(null); }}>+ Новый товар</button></div>
-          {products.map((product) => <article key={product.id} className={!product.active ? "is-hidden" : ""}><div className="admin-product-thumb"><img src={product.image} alt="" /></div><div className="admin-product-copy"><b>{product.brand} {product.name}</b><span>{money(product.price)} · {product.mechanism ? mechanismName[product.mechanism] : "Механизм не указан"} · Свободно: {product.available_stock}</span>{product.sku && <small>Артикул {product.sku}</small>}</div><span className={`admin-badge ${product.active ? "live" : "draft"}`}>{product.active ? "В каталоге" : "Скрыт"}</span><div className="admin-product-actions"><button type="button" className="admin-edit" onClick={() => editProduct(product)}>Изменить ↗</button><button type="button" className="admin-remove" onClick={() => removeProduct(product)}>Скрыть</button></div></article>)}
+          {products.map((product) => <article key={product.id} className={!product.active ? "is-hidden" : ""}><div className="admin-product-thumb"><ProductMedia className="admin-product-preview" src={product.image} alt="" poster={product.gallery.find((image) => !isVideoMediaUrl(image))} loading="lazy" /></div><div className="admin-product-copy"><b>{product.brand} {product.name}</b><span>{money(product.price)} · {product.mechanism ? mechanismName[product.mechanism] : "Механизм не указан"} · Свободно: {product.available_stock}</span>{product.sku && <small>Артикул {product.sku}</small>}</div><span className={`admin-badge ${product.active ? "live" : "draft"}`}>{product.active ? "В каталоге" : "Скрыт"}</span><div className="admin-product-actions"><button type="button" className="admin-edit" onClick={() => editProduct(product)}>Изменить ↗</button><button type="button" className="admin-remove" onClick={() => removeProduct(product)}>Скрыть</button></div></article>)}
           {!products.length && <p className="admin-empty">Добавьте реальные товары, чтобы наполнить каталог.</p>}
         </section>
         <form className="admin-form" onSubmit={saveProduct}><div className="admin-form-head"><div><p className="eyebrow dark">{editing ? "РЕДАКТИРОВАНИЕ" : "НОВАЯ ПОЗИЦИЯ"}</p><h2>{editing ? "Изменить товар" : "Добавить товар"}</h2></div>{editing && <button type="button" className="admin-close" onClick={() => { setForm({ ...emptyProduct }); setEditing(null); }}>×</button>}</div>
           <div className="admin-form-grid"><label>Бренд<input required maxLength={80} value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value })} /></label><label>Модель<input required maxLength={120} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label><label>Артикул<input maxLength={80} value={form.sku || ""} onChange={(event) => setForm({ ...form, sku: event.target.value || null })} /></label><label>Цена, ₽<input required type="number" min={1} value={form.price ?? ""} onChange={(event) => setForm({ ...form, price: event.target.value ? Number(event.target.value) : null })} /></label><label>Физический остаток<input required type="number" min={0} value={form.stock ?? ""} onChange={(event) => setForm({ ...form, stock: event.target.value ? Number(event.target.value) : null })} /></label><label>Диаметр, мм<input type="number" min={20} max={70} value={form.diameter ?? ""} onChange={(event) => setForm({ ...form, diameter: event.target.value ? Number(event.target.value) : null })} /></label><label>Цвет циферблата<input value={form.dial_color} onChange={(event) => setForm({ ...form, dial_color: event.target.value })} /></label><label>Материал корпуса<input value={form.case_material} onChange={(event) => setForm({ ...form, case_material: event.target.value })} /></label><label>Материал ремешка<input value={form.strap_material} onChange={(event) => setForm({ ...form, strap_material: event.target.value })} /></label><label>Водозащита<input value={form.water_resistance} onChange={(event) => setForm({ ...form, water_resistance: event.target.value })} /></label><label>Стекло<input value={form.crystal} onChange={(event) => setForm({ ...form, crystal: event.target.value })} /></label><label>Страна производства<input value={form.country} onChange={(event) => setForm({ ...form, country: event.target.value })} /></label><label>Состояние<input value={form.condition} onChange={(event) => setForm({ ...form, condition: event.target.value })} /></label></div>
           <label>Описание<textarea maxLength={5000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
-          <div className="admin-form-grid"><label>Механизм<select value={form.mechanism || ""} onChange={(event) => setForm({ ...form, mechanism: (event.target.value || null) as Product["mechanism"] })}><option value="">Не указан</option><option value="automatic">Автоматика</option><option value="mechanical">Механика</option><option value="quartz">Кварц</option></select></label><label>Главное фото<select required={form.active} value={form.image} onChange={(event) => setForm({ ...form, image: event.target.value })}><option value="">Загрузите фотографию</option>{form.gallery.map((image, index) => <option key={image} value={image}>Фото {index + 1}</option>)}</select></label><label>Категория<select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}><option value="">Не указана</option><option>Деловые</option><option>Повседневные</option><option>Классические</option><option>Спортивные</option><option>Винтажные</option><option>Подарочные</option></select></label><label>Коллекция<select value={form.collection_slug || ""} onChange={(event) => setForm({ ...form, collection_slug: event.target.value || null })}><option value="">Без коллекции</option><option value="monarch-blue">Monarch Blue</option><option value="arabic-gold">Arabic Gold</option><option value="datejust-black">Datejust Black</option><option value="gmt-black">GMT Black</option><option value="oak-green">Oak Green</option></select></label><label>Для кого<select value={form.gender} onChange={(event) => setForm({ ...form, gender: event.target.value })}><option value="">Не указано</option><option>Унисекс</option><option>Мужские</option><option>Женские</option></select></label></div>
+          <div className="admin-form-grid"><label>Механизм<select value={form.mechanism || ""} onChange={(event) => setForm({ ...form, mechanism: (event.target.value || null) as Product["mechanism"] })}><option value="">Не указан</option><option value="automatic">Автоматика</option><option value="mechanical">Механика</option><option value="quartz">Кварц</option></select></label><label>Главное медиа<select required={form.active} value={form.image} onChange={(event) => setForm({ ...form, image: event.target.value })}><option value="">Загрузите фото или выберите видео</option>{form.gallery.map((image, index) => <option key={image} value={image}>Фото {index + 1}</option>)}{form.video && <option value={form.video}>Видео товара</option>}</select></label><label>Категория<select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}><option value="">Не указана</option><option>Деловые</option><option>Повседневные</option><option>Классические</option><option>Спортивные</option><option>Винтажные</option><option>Подарочные</option></select></label><label>Коллекция<select value={form.collection_slug || ""} onChange={(event) => setForm({ ...form, collection_slug: event.target.value || null })}><option value="">Без коллекции</option><option value="monarch-blue">Monarch Blue</option><option value="arabic-gold">Arabic Gold</option><option value="datejust-black">Datejust Black</option><option value="gmt-black">GMT Black</option><option value="oak-green">Oak Green</option></select></label><label>Для кого<select value={form.gender} onChange={(event) => setForm({ ...form, gender: event.target.value })}><option value="">Не указано</option><option>Унисекс</option><option>Мужские</option><option>Женские</option></select></label></div>
           <label>Гарантия<input maxLength={1000} placeholder="Укажите подтверждённые условия" value={form.warranty_terms} onChange={(event) => setForm({ ...form, warranty_terms: event.target.value })} /></label>
           <label>SEO title<input maxLength={160} value={form.seo_title || ""} onChange={(event) => setForm({ ...form, seo_title: event.target.value || null })} /></label><label>SEO description<textarea maxLength={320} value={form.seo_description || ""} onChange={(event) => setForm({ ...form, seo_description: event.target.value || null })} /></label>
           <div className="admin-upload admin-product-media"><div className="admin-upload-head"><div><p className="eyebrow dark">МЕДИА ТОВАРА</p><b>{form.gallery.length}/10 фото · {form.video ? "Видео добавлено" : "Видео не добавлено"}</b></div><div className="admin-media-upload-actions"><label className="admin-upload-button">+ Фото<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => uploadMedia(event, "image")} /></label><label className="admin-upload-button admin-video-upload">+ Видео<input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(event) => uploadMedia(event, "video")} /></label></div></div>
-            <div className="admin-product-gallery">{form.gallery.map((image, index) => <div key={image} className={`admin-product-asset ${form.image === image ? "selected" : ""}`}><button type="button" onClick={() => setForm({ ...form, image })}><img src={image} alt={`Фото ${index + 1}`} /><span>{index + 1}</span></button><button type="button" className="admin-asset-delete" aria-label={`Удалить фото ${index + 1}`} onClick={() => setForm({ ...form, gallery: form.gallery.filter((value) => value !== image), image: form.image === image ? (form.gallery.find((value) => value !== image) || "") : form.image })}>×</button></div>)}</div>
-            {form.video && <div className="admin-video-row"><video src={form.video} controls /><button type="button" className="admin-asset-delete" onClick={() => setForm({ ...form, video: null })}>Удалить видео</button></div>}
+            <div className="admin-product-gallery">{form.gallery.map((image, index) => <div key={image} className={`admin-product-asset ${form.image === image ? "selected" : ""}`}><button type="button" onClick={() => setForm({ ...form, image })}><ProductMedia className="admin-gallery-preview" src={image} alt="" loading="lazy" /><span>{index + 1}</span></button><button type="button" className="admin-asset-delete" aria-label={`Удалить фото ${index + 1}`} onClick={() => setForm({ ...form, gallery: form.gallery.filter((value) => value !== image), image: form.image === image ? (form.gallery.find((value) => value !== image) || "") : form.image })}>×</button></div>)}</div>
+            {form.video && <><div className="admin-video-row"><video src={form.video} controls /><button type="button" className="admin-asset-delete" aria-label="Удалить видео товара" onClick={() => setForm((current) => ({ ...current, video: null, image: current.image === current.video ? (current.gallery[0] || "") : current.image }))}>×</button></div><div className="admin-media-upload-actions"><button type="button" className="admin-new" aria-pressed={form.image === form.video} disabled={form.image === form.video} onClick={() => setForm((current) => ({ ...current, image: current.video || "" }))}>{form.image === form.video ? "Видео выбрано главным" : "Сделать главным"}</button></div></>}
           </div>
           <div className="admin-checks"><label className="checkbox"><input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} /> Показывать в каталоге</label><label className="checkbox"><input type="checkbox" checked={form.featured} onChange={(event) => setForm({ ...form, featured: event.target.checked })} /> Рекомендуемый товар</label><label className="checkbox"><input type="checkbox" checked={form.specs_verified} onChange={(event) => setForm({ ...form, specs_verified: event.target.checked })} /> Характеристики и гарантия проверены</label></div>
           <p>Без этой отметки технические характеристики и гарантия скрыты в карточке, поиске и фильтрах. Перед включением сверьте каждое заполненное поле с документами или товаром.</p>

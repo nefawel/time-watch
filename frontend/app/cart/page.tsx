@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useCart } from "../cart";
-import { Customer, Product, money, request } from "../lib";
+import { Customer, Product, isVideoMediaUrl, money, request } from "../lib";
+import { ProductMedia } from "../product-media";
 
 type ShippingMethod = { code: string; name: string; description: string; price: number; address_required: boolean };
 type PaymentMethod = { code: string; name: string; provider_code: string; instructions: string };
@@ -144,7 +145,7 @@ export default function CartPage() {
       <div className="desk-grid"><div>{lines.map(({ id, qty, product }) => {
         const available = product?.available_stock ?? product?.stock ?? 0;
         return <article className="cart-line" key={id}>
-          {product && <a href={`/products/${id}`}><img src={product.image} alt={product.name} /></a>}
+          {product && <a href={`/products/${id}`} aria-label={`${product.brand} ${product.name}`}><ProductMedia src={product.image} alt="" poster={product.gallery.find((image) => !isVideoMediaUrl(image))} loading="lazy" /></a>}
           <div><small>{product?.brand}</small><h2>{product ? <a href={`/products/${id}`}>{product.name}</a> : "Модель снята с продажи"}</h2>
             {product && <p>{money(product.price)} за шт.</p>}
             {product && qty > available && <p role="status">Свободно {available} шт.</p>}

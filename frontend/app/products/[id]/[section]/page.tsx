@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { notFound, useParams } from "next/navigation";
-import { mechanismName, Product, request } from "../../../lib";
+import { isVideoMediaUrl, mechanismName, Product, request } from "../../../lib";
+import { ProductMedia } from "../../../product-media";
 import { sections, Section, SectionLinks } from "../sections";
 export default function SectionPage() {
   const { id, section } = useParams<{ id:string; section:string }>();
@@ -31,7 +32,7 @@ export default function SectionPage() {
   return <main className="salon page-shell"><a className="back-link" href={"/products/"+id}>← {p ? p.brand+" "+p.name : "К модели"}</a>
     <h1>{sections[section as Section]}</h1>{!p ? <p role="status">{error || "Загружаем данные…"}</p> :
     <div className="section-layout"><div className="section-body">
-      {section === "description" && <><img className="model-photo" src={p.image} alt={p.name}/><h2>{p.name}</h2><p>{p.description || (p.specs_verified ? [p.brand,p.mechanism ? mechanismName[p.mechanism] : "",p.diameter ? p.diameter+" мм" : "",p.dial_color].filter(Boolean).join(" · ") : "") || "Описание модели будет добавлено после проверки данных."}</p></>}
+      {section === "description" && <><ProductMedia className="model-photo" src={p.image} alt="" poster={p.gallery.find((image) => !isVideoMediaUrl(image))} loading="lazy"/><h2>{p.name}</h2><p>{p.description || (p.specs_verified ? [p.brand,p.mechanism ? mechanismName[p.mechanism] : "",p.diameter ? p.diameter+" мм" : "",p.dial_color].filter(Boolean).join(" · ") : "") || "Описание модели будет добавлено после проверки данных."}</p></>}
       {section === "specs" && (specs.length ? <dl className="spec-list">{specs.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl> : <p>Проверенные характеристики пока не указаны.</p>)}
       {section === "fit" && (p.specs_verified && p.diameter ? <><h2>Корпус {p.diameter} мм</h2><p>Измерьте запястье сантиметровой лентой и передвиньте ползунок. Схема показывает примерные пропорции.</p>
         <label className="wrist-control">Обхват запястья · {wrist} см<input type="range" min="12" max="25" step=".5" value={wrist} onChange={e=>setWrist(Number(e.target.value))}/></label>

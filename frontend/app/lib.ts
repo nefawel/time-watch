@@ -4,6 +4,9 @@ export type Customer = { id: number; email: string; name: string; phone: string;
 export type Order = { address: string | null; id: number; customer_name: string; phone: string; subtotal: number; shipping_name: string | null; shipping_cost: number; total: number; status: string; payment_status: string; payment_code: string | null; payment_instructions: string; inventory_state: string; tracking_number: string | null; created_at: string; items: { product_id: number; product_name: string; unit_price: number; quantity: number }[] };
 export type CatalogBackground = { url: string | null; kind: "image" | "video" | null };
 export const money = (value: number) => new Intl.NumberFormat("ru-RU").format(value) + " ₽";
+export function isVideoMediaUrl(value: string | null | undefined): boolean {
+  return typeof value === "string" && /\.(?:mp4|webm|mov)(?:[?#].*)?$/i.test(value);
+}
 export const mechanismName: Record<NonNullable<Product["mechanism"]>, string> = { automatic: "Автоматика", quartz: "Кварц", mechanical: "Механика" };
 export function structuredDataJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");

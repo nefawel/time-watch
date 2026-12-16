@@ -3,7 +3,7 @@ import sys
 from sqlalchemy import select
 from app.config import settings
 from app.db import SessionLocal
-from app.models import Product
+from app.models import PaymentMethod, Product, ShippingMethod
 
 if settings.app_environment != "development":
     print("Демонстрационные товары можно добавлять только при APP_ENVIRONMENT=development.")
@@ -52,6 +52,32 @@ demo_collections = {
 }
 
 with SessionLocal.begin() as db:
+    # Local checkout options keep the fictional development store usable from
+    # product card through order confirmation. They never represent real
+    # payment or delivery services and are blocked from production by the
+    # development-only guard above.
+    demo_shipping_code = "local-demo-pickup"
+    demo_payment_code = "local-demo-manual-payment"
+    checkout_options_added = 0
+    if db.scalar(select(ShippingMethod).where(ShippingMethod.code == demo_shipping_code)) is None:
+        db.add(ShippingMethod(
+            code=demo_shipping_code,
+            name="Демо: самовывоз",
+            description="Тестовый вариант для локальной проверки. Реальная доставка не оформляется.",
+            price=0,
+            provider_code="manual",
+            address_required=False,
+        ))
+        checkout_options_added += 1
+    if db.scalar(select(PaymentMethod).where(PaymentMethod.code == demo_payment_code)) is None:
+        db.add(PaymentMethod(
+            code=demo_payment_code,
+            name="Демо: оплата при получении",
+            provider_code="manual",
+            instructions="Тестовый заказ для локальной разработки. Платёж не выполняется.",
+        ))
+        checkout_options_added += 1
+
     current_products = db.scalars(select(Product)).all()
     existing = {product.name for product in current_products}
     added = 0
@@ -66,4 +92,4 @@ with SessionLocal.begin() as db:
         image_number = ((i - 1) % 6) + 1
         db.add(Product(brand=brand, name=name, price=price, stock=3, mechanism=mechanism, image=f"/assets/watch-{image_number:02}.jpg", description="Демонстрационная модель для локального макета. Название, цена, остаток и характеристики вымышлены и не предназначены для продажи.", active=True, is_demo=True, specs_verified=True, diameter=diameter, case_material=case_material, strap_material=strap_material, water_resistance=water_resistance, crystal=crystal, dial_color=dial_color, country=country, category=category, gender=gender, featured=i <= 3, collection_slug=demo_collections[name]))
         added += 1
-    print(f"Добавлено новых моделей: {added}. Коллекций демо-моделей обновлено: {updated}.")
+    print(f"Добавлено новых моделей: {added}. Коллекций демо-моделей обновлено: {updated}. Демо-способов оплаты и доставки добавлено: {checkout_options_added}.")

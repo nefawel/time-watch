@@ -13,6 +13,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, selectinload
@@ -55,7 +56,7 @@ from .schemas import (
 )
 from .security import OriginGuardMiddleware
 from .shipping import shipping_quote
-from .storage import get_asset_storage
+from .storage import ASSETS_DIR, get_asset_storage
 
 
 ALLOWED_MEDIA_TYPES = {
@@ -113,10 +114,17 @@ def catalog_background_payload() -> dict:
     return {"url": url, "kind": "video" if url and Path(url).suffix.lower() in VIDEO_EXTENSIONS else ("image" if url else None)}
 
 
+def is_video_url(url: str | None) -> bool:
+    if not url:
+        return False
+    pathname = url.split("?", 1)[0].split("#", 1)[0]
+    return Path(pathname).suffix.lower() in VIDEO_EXTENSIONS
+
+
 def normalize_product(product: Product) -> Product:
     if not product.gallery:
-        product.gallery = [product.image] if product.image else []
-    elif product.image and product.image not in product.gallery:
+        product.gallery = [product.image] if product.image and not is_video_url(product.image) else []
+    elif product.image and product.image not in product.gallery and not is_video_url(product.image):
         product.image = product.gallery[0]
     product.available_stock = max(0, product.stock - product.reserved_stock)
     if product.mechanism == "":
@@ -794,6 +802,27 @@ def update_catalog_background(payload: CatalogBackgroundInput, db: Db, admin: An
 @app.get("/api/admin/assets", dependencies=[Depends(require_roles("catalog"))])
 def admin_assets():
     return get_asset_storage().list()
+
+
+@app.get("/assets/{filename}")
+def serve_local_asset(filename: str):
+    if settings.storage_backend != "local":
+        raise HTTPException(status_code=404, detail="Медиафайл не найден")
+
+    candidate = Path(filename)
+    if candidate.name != filename or candidate.suffix.lower() not in ALLOWED_MEDIA_TYPES.values():
+        raise HTTPException(status_code=404, detail="Медиафайл не найден")
+
+    try:
+        asset_root = ASSETS_DIR.resolve(strict=True)
+        asset_path = (asset_root / filename).resolve(strict=True)
+    except OSError as error:
+        raise HTTPException(status_code=404, detail="Медиафайл не найден") from error
+
+    if asset_root not in asset_path.parents or not asset_path.is_file():
+        raise HTTPException(status_code=404, detail="Медиафайл не найден")
+
+    return FileResponse(asset_path)
 
 
 def valid_media_signature(content_type: str, content: bytes) -> bool:
